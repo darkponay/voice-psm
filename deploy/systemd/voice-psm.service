@@ -1,0 +1,43 @@
+[Unit]
+Description=PSM, Phone Services Manager (menus and services of the phones)
+# After Voice Apps, but without "Requires": the service must start, and answer /health, when Voice Apps does not run.
+After=network-online.target voice-apps.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+# The application's own user. Voice Apps' login answers this user only.
+User=voice-psm
+Group=voice-psm
+ExecStart=/opt/voice-psm/venv/bin/voice-psm --config /etc/voice-psm/config.toml serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+# The files it writes, its database first, are closed to everybody else.
+UMask=0077
+
+# systemd makes these two folders. /run/voice-psm holds the socket: only the group enters it, and Apache is in the group.
+RuntimeDirectory=voice-psm
+RuntimeDirectoryMode=0750
+# /var/lib/voice-psm holds the database: only the service enters it.
+StateDirectory=voice-psm
+StateDirectoryMode=0700
+
+# What the service does not need, it cannot do.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+# "systemctl enable" needs this: without it the service does not come back after a reboot.
+[Install]
+WantedBy=multi-user.target

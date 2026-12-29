@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+
+# Settings and data of a trial in this folder: never commit them
+/config.toml
+*.db*
+
+# The design notes: they stay on the author's computer
+/notes/

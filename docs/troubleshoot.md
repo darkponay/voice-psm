@@ -1,0 +1,134 @@
+# Troubleshoot PSM
+
+What the phones, the pages and the installer say, why, and what to do. The commands are for the server, as root.
+
+## First checks
+
+The first line that fails says where to look.
+
+```bash
+systemctl status voice-psm --no-pager        # does the service run?
+sudo -u voice-psm voice-psm check            # its settings file, the login, its database
+curl --unix-socket /run/voice-psm/http.sock http://localhost/health   # its state: "ready": true when all is well
+journalctl -u voice-psm -n 50 --no-pager     # its log, the last lines
+systemctl status voice-apps --no-pager       # the login page of every application
+```
+
+When all is well, `check` shows this:
+
+```
+Settings file  /etc/voice-psm/config.toml: OK
+Login          Voice Apps answers; CUCM publisher: cucm-pub.example.net
+Database       /var/lib/voice-psm/voice-psm.db: OK
+```
+
+Without the command line: **System > Installed Applications**, on Voice Apps Administration, says whether PSM runs.
+
+## On a phone
+
+PSM's own sentences are in the language of the phone. Here they are in English.
+
+| What the phone shows | Why | What to do |
+|---|---|---|
+| "Access denied", "This phone may not open this service." | The menu was not chosen for this phone; or the request does not come from the address that CUCM shows for it | The log says which: [Why a phone is refused](#why-a-phone-is-refused) |
+| "Not available now", "The service is starting." | PSM has just started for the first time, and has no list of phones yet | Wait a minute. If it stays: `sudo -u voice-apps voice-apps phones` says what is wrong, and [Voice Apps' table](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#the-phones-that-the-applications-ask-for) what to do |
+| "Not available now", "CUCM does not say yet where this phone is." | CUCM does not answer Voice Apps, or has not yet | The same |
+| "Deleted" | The IP Phone Service of CUCM has the address of a menu or of a service that was deleted | Delete it too, or give it another address |
+| "This menu is empty." | The menu has no entry | Add some: [Add a menu](use.md#add-a-menu) |
+| "The weather is not available now." | Open-Meteo is off; or it does not answer, and PSM has no forecast of the last 6 hours for this city, as after a restart | [The weather](#the-weather). The phone asks again by itself every 15 minutes |
+| "This phone does not show pictures." | The model has no pictures, and the service has no text for it | Type one in **Text without Pictures** |
+| An error of the phone's own, such as "Host not found" or "XML Error" | The phone does not reach the server, or something else answers there | The next lines |
+
+When it is an error of the phone's own:
+
+1. Compare the address, in CUCM, with the one of the menu's page. It begins with `http://`, not
+   `https://`, and ends with `?name=#DEVICENAME#`.
+2. The phone finds the server's name in its DNS: the phone's own network settings show which one it uses.
+3. On the server, `tail -f /var/log/apache2/*access*.log` shows the request when the phone asks:
+   `/psm/phone/menu/...`, with the status 200. If no line comes, the request does not reach the server.
+
+A list in the place of icons or of a picture is not an error: [What a phone
+receives](reference.md#what-a-phone-receives).
+
+### Why a phone is refused
+
+`journalctl -u voice-psm | grep refused` shows a line for each refusal:
+
+| End of the line | Why | What to do |
+|---|---|---|
+| "it was not chosen for this phone" | Neither this menu nor one that leads to it was chosen for this phone | [Choose the phones](use.md#choose-the-phones) |
+| "is not the name of a phone" | The address does not end with `?name=#DEVICENAME#`, or it was opened in a browser | Correct the address |
+| "unknown-device" | CUCM has no phone with this name, or it was added a few minutes ago | Wait 5 minutes for a new phone, then try again |
+| "not-registered" | CUCM says that this phone is not registered | Look at the phone in CUCM |
+| "ip-mismatch" | The request comes from another address than the phone's. The line gives it | A router, a proxy or a NAT between the phones and the server changes the address: let the phones reach the server directly |
+| "shared-ip" | Several phones have the same address in CUCM: they are behind a NAT, or outside, behind an Expressway | The same. PSM is for the phones of the internal network |
+
+## The weather
+
+**System > Settings** shows "Last Answer" when Open-Meteo gave none the last time. `weather`, in `/health`, says the
+same.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Open-Meteo does not answer (...)" | The server does not reach it. In parentheses, the kind of error | Let the server reach `api.open-meteo.com` and `geocoding-api.open-meteo.com`, port 443. With an **API Key**, `customer-api.open-meteo.com` in place of the first one. To test: `curl -I https://api.open-meteo.com/`, or the other name |
+| "Open-Meteo refuses the question: ..." | Its own words follow: too many questions, or a key that is wrong | Correct or delete the **API Key** |
+| "City could not be looked up. Open-Meteo is off: ..." | It is disabled | Enable it on **System > Settings**, or keep the city that is saved |
+| "No place has this name." | Its list does not have it, or not in this language | Type the name alone, or in English |
+
+## The pages do not open
+
+| What you see | Why | What to do |
+|---|---|---|
+| The browser finds nothing at `https://svc.example.net/` | Apache or the server is stopped | `apache2ctl configtest`, then `systemctl restart apache2` |
+| "The common login of this server does not answer" | Voice Apps' service is stopped: nobody can open the pages. The phones go on for an hour | `systemctl restart voice-apps`; its log: `journalctl -u voice-apps` |
+| Apache's "Service Unavailable" at `/psm/` | PSM's service is stopped | `systemctl restart voice-psm`, then the first checks above |
+| The login page comes back again and again | PSM's Apache file is not the one of its installer | [Install it again](setup.md#install), with the same link |
+| "HTTPS only." | The request did not come through PSM's Apache file for HTTPS, or that file was changed | Open `https://svc.example.net/psm/`. If it stays, install it again, with the same link |
+| "Form refused (wrong origin)." | The address in the browser is not the one of `web.admin_base_url`: another name, or the IP address | Open the pages with the server's exact name: `voice-apps-update --host` prints it |
+| "This form was already sent, or its page is too old: nothing was done again." | A double click, or a page left open for long | Look at the page as it is now, then do it again if needed |
+| "Request Entity Too Large" when a picture is sent | The file has more than 10 MB | Send a smaller one |
+| Your password is refused, nobody can log in | The login page is Voice Apps' | [Its own table](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#nobody-can-log-in) |
+| CUCM's images are missing | They are Voice Apps' | [Its own table](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#images-of-cucm) |
+
+"The list of CUCM's phones was not read yet", on a page: Voice Apps gives this list. On the server,
+`sudo -u voice-apps voice-apps phones` reads it now, and says what is wrong.
+
+## Installation and upgrade
+
+These messages are in the "Installation Log" of the page "Installation Status". `error:` says what stopped the
+installation, `WARNING:` what is still to be done.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Voice Apps is not installed on this server: install it first", "... needs Voice Apps level 10 or later: upgrade Voice Apps first" | Voice Apps is missing, or too old. Nothing was changed | [Upgrade Voice Apps](https://github.com/darkponay/voice-apps/blob/main/docs/setup.md#upgrade), then install PSM again |
+| "... does not hold admin_base_url = ...: correct this line, then install again" | The settings file names another server than Voice Apps does | Correct `web.admin_base_url` in `/etc/voice-psm/config.toml`, then install again |
+| An error of `pip` | The server cannot download the Python libraries from PyPI | Let it reach `pypi.org` and `files.pythonhosted.org`, port 443, then install again |
+| "Phone Services Manager did not start (above: the last lines of its log)" | The service stops by itself. The lines above this message say why | Correct it, then install again |
+| "Apache refused Phone Services Manager's files (above): they were taken back" | Apache does not accept its configuration with PSM's two files. The other applications go on | The lines above this message name the file and the line. A file of your own in the same folder may be the cause |
+| "Apache refuses its configuration (above), and Phone Services Manager's files are not the reason" | Another file of Apache is wrong | `apache2ctl configtest` names it. Correct it, then install again |
+| "voice-apps-update failed (above)" | Voice Apps could not add PSM to the login and the menu | Correct what the lines above it say, then run `voice-apps-update` |
+| `"voice-psm check" found a problem (above)` | It is installed, but Voice Apps' service is stopped, or does not know PSM yet | `systemctl status voice-apps`, then `voice-apps-update`, then the first checks above |
+
+Refusals of a link, "Interrupted", the way back to the previous version:
+[Voice Apps](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#installation-and-upgrade).
+
+## Logs
+
+```bash
+journalctl -u voice-psm -f              # as it comes
+journalctl -u voice-psm --since today   # today's
+journalctl -u voice-psm | grep refused  # the phones that were refused, and why
+journalctl -t voice-apps-install        # the installations and upgrades: who asked, how each one ended
+```
+
+**Logged**: each change with the administrator's user ID, each phone that is refused, what fails. The first time that
+a phone asks for a page, what it says of itself: its model, its screen.
+
+**Never logged**: Open-Meteo's key, the texts and the pictures of the services.
+
+| Line | Meaning |
+|---|---|
+| `bjones changed the menu 1 (House)` | an administrator saved it |
+| `refused menu:1 to SEP00AA00000001: it was not chosen for this phone` | [Why a phone is refused](#why-a-phone-is-refused) |
+| `SEP00AA00000001 asked for menu:1, which no longer exists` | an IP Phone Service of CUCM has an old address |
+| `Open-Meteo does not answer (ConnectError)` | [The weather](#the-weather). It is written once, then `Open-Meteo answers again` |

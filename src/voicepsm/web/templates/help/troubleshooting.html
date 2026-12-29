@@ -1,0 +1,35 @@
+<h2>Troubleshooting</h2>
+<h3>On a phone</h3>
+<table>
+  <tr><th>The phone says</th><th>What to do</th></tr>
+  <tr><td>Access denied</td>
+    <td>The menu was not chosen for this phone: see its page, Device > Phones. Or the request does not come from the IP address that CUCM
+      shows for it, as when two phones are behind the same address. The service's log says which:
+      <code>journalctl -u voice-psm</code>.</td></tr>
+  <tr><td>Not available now</td>
+    <td>CUCM or Voice Apps has not said yet where the phones are. It lasts a minute after a start. If it stays, run
+      <code>sudo -u voice-apps voice-apps phones</code> on the server: it says what is wrong.</td></tr>
+  <tr><td>Deleted</td>
+    <td>The key or the service of CUCM still has the address of a menu or of a service that was deleted. Delete it too, or give it
+      another address.</td></tr>
+  <tr><td>The weather is not available now</td>
+    <td>Open-Meteo is off; or it does not answer, and PSM has no forecast of the last six hours for this city, as after a restart.
+      System > Settings says its last answer. This server must reach api.open-meteo.com over HTTPS, or customer-api.open-meteo.com
+      when there is an API Key. The phone asks again by itself, every quarter of an hour.</td></tr>
+  <tr><td>An error of the phone itself, such as “XML Parse Error” or “Host not found”</td>
+    <td>Check the address: it begins with http:// and ends with <code>?name=#DEVICENAME#</code>. The phone must find the name of this
+      server in the DNS.</td></tr>
+</table>
+
+<h3>On the pages</h3>
+<table>
+  <tr><th>Message</th><th>What to do</th></tr>
+  <tr><td>The list of CUCM's phones was not read yet</td>
+    <td>Voice Apps reads it for PSM. On the server, <code>sudo -u voice-apps voice-apps phones</code> reads it now, and says what is
+      wrong.</td></tr>
+  <tr><td>Open-Meteo does not answer</td><td>This server must reach geocoding-api.open-meteo.com over HTTPS.</td></tr>
+  <tr><td>This form was already sent, or its page is too old: nothing was done again. Check the page as it is now, then try
+      again if needed.</td>
+    <td>The page was sent twice, or it was left open for long. Check what is shown now, and change it again
+      if it is not what you want.</td></tr>
+</table>

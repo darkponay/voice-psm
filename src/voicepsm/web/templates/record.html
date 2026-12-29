@@ -1,0 +1,82 @@
+{% extends "voiceapps/form.html" %}
+{#- The page of a menu, of a service or of a phone: the kit's groups, with three things that it does not have (web/common.py): a
+    file to upload (File), a text of several lines in the letters of the page (Text), and a small table whose cells are fields
+    (Table). Its last field, "whole", says that the page was all there when its form was sent. -#}
+{% macro problem(row) -%}
+{% if row.error %}<div class="problems" id="{{ row.field.name }}-problem">{{ row.error }}</div>{% endif %}
+{%- endmacro %}
+{% macro attributes(row) -%}
+form="pageform"{% if row.star %} aria-required="true"{% endif %}{% if row.error %} aria-invalid="true" aria-describedby="{{ row.field.name }}-problem"{% endif %}{% if row.field.name == focus %} autofocus{% endif %}
+{%- endmacro %}
+
+{#- A field alone in a cell: its label is for a screen reader. #}
+{% macro entry(row) -%}
+{%- set f = row.field -%}
+{%- if f.kind == "choice" -%}
+<select name="{{ f.name }}" aria-label="{{ f.label }}" {{ attributes(row) }}>
+  {%- for title, inside in f.options %}
+  {%- if title %}<optgroup label="{{ title }}">{% endif %}
+  {%- for v, word in inside %}
+  <option value="{{ v }}"{% if v == row.text|string %} selected{% endif %}>{{ word }}</option>
+  {%- endfor %}
+  {%- if title %}</optgroup>{% endif %}
+  {%- endfor %}
+</select>
+{%- else -%}
+<input name="{{ f.name }}" type="text" value="{{ row.text }}" size="{{ f.size }}" maxlength="{{ f.longest }}" aria-label="{{ f.label }}" autocapitalize="none" spellcheck="false" autocomplete="off" {{ attributes(row) }}>
+{%- endif -%}
+{{ problem(row) }}
+{%- endmacro %}
+
+{% macro own_row(row) %}
+{%- if row.accept is defined or row.lines is defined %}
+{%- set f = row.field %}
+    <tr>
+      <td><label for="{{ f.name }}">{{ f.label }}</label>{{ kit.star(row) }}</td>
+      <td>{% if row.accept is defined %}<input id="{{ f.name }}" name="{{ f.name }}" type="file" accept="{{ row.accept }}" {{ attributes(row) }}>
+        {%- else %}<textarea id="{{ f.name }}" name="{{ f.name }}" rows="{{ row.lines }}" cols="{{ f.size }}" autocomplete="off" {{ attributes(row) }}>
+{{ row.text }}</textarea>{% endif %}
+        {{- problem(row) }}{% if row.note or f.note %}<div>{{ row.note or f.note }}</div>{% endif %}</td>
+    </tr>
+{%- elif row.field is defined %}{{ kit.field_row(row) }}{% else %}{{ kit.fact_row(row) }}{% endif %}
+{%- endmacro %}
+
+{% macro table(group) %}
+<fieldset>
+  <legend role="heading" aria-level="3">{{ group.legend }}</legend>
+  <div class="scroll">
+  <table class="content-grid" aria-label="{{ group.legend }}">
+    <tr>{% for column in group.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
+    {%- for cells in group.cells %}
+    <tr class="content-grid-stripe-{{ loop.cycle("dark", "light") }}">{% for c in cells %}<td>
+      {%- if c.field is defined %}{{ entry(c) }}
+      {%- elif c.tick is defined %}<input type="checkbox" name="{{ c.tick }}" value="{{ c.value }}" aria-label="{{ c.label }}" form="pageform"{% if c.ticked %} checked{% endif %}>
+      {%- else %}{{ kit.value(c) }}{% endif %}</td>{% endfor %}</tr>
+    {%- else %}
+    <tr><td colspan="{{ group.columns|length }}">{{ group.empty }}</td></tr>
+    {%- endfor %}
+  </table>
+  </div>
+  {%- for sentence in group.text %}
+  <p>{{ kit.value(sentence) }}</p>
+  {%- endfor %}
+  {%- if group.button %}
+  <p>{{ kit_buttons.draw(group.button, "content-form-button") }}</p>
+  {%- endif %}
+</fieldset>
+{%- endmacro %}
+
+{% block groups %}
+{%- for group in groups %}
+{%- if group.cells is defined %}{{ table(group) }}
+{%- elif group.rows|selectattr("accept", "defined")|list or group.rows|selectattr("lines", "defined")|list %}
+<fieldset>
+  <legend role="heading" aria-level="3">{{ group.legend }}</legend>
+  <table class="content-form" role="presentation">
+    {%- for row in group.rows %}{{ own_row(row) }}{% endfor %}
+  </table>
+</fieldset>
+{%- else %}{{ kit.draw_group(group) }}{% endif %}
+{%- endfor %}
+<input type="hidden" name="whole" value="1" form="pageform">
+{% endblock %}

@@ -1,0 +1,38 @@
+<h2>Services</h2>
+<p>Services > Services lists what the phones can show. <b>Add New</b> asks for the template first, then for what it needs.</p>
+{%- import "voiceapps/fields.html" as kit with context %}
+
+<h3>Service Information</h3>
+{{ kit.descriptions(service) }}
+{%- for template, fields in templates %}
+
+<h3>{{ template.name }}</h3>
+<p>{{ template.about }}.
+{%- if template.key == "weather" %} The temperature now, the coldest and the warmest of the day, then the next three days. The models
+without pictures receive the same in four lines. The page is asked for again every quarter of an hour while it is open. When Open-Meteo
+does not answer, the phones show the last forecast that PSM has, with its time, for six hours at most. PSM has none after a
+restart.</p>
+<p>When several places have the name of the city, <b>Choose another place with this name</b>, on the page of the service, shows them
+again.{% endif %}</p>
+{{ kit.descriptions(fields) }}
+{%- endfor %}
+
+<h3>Phones</h3>
+<p>The phones that may open the service by itself, with its own address. A phone that has a menu opens every service of this menu:
+do not choose it here too. <b>Add Phones</b> adds some; tick <b>Remove</b>, then Save, to take some away.</p>
+
+<h3>Address</h3>
+<p>For an IP Phone Service of CUCM, which the phone shows under its Services key or on a Service URL button. Leave
+<b>#DEVICENAME#</b> as it is: each phone writes its own name there. The address never changes, even when the service has another
+name.</p>
+
+<h3>Buttons</h3>
+<dl>
+  <dt>Save</dt>
+  <dd>The phones show the change the next time that they open the service.</dd>
+  <dt>Copy</dt>
+  <dd>Opens a new service with the same values, except its name and its phones.</dd>
+  <dt>Delete, Delete Selected</dt>
+  <dd>Ask first. The entries of the menus that open the service are deleted too. A key or a service of CUCM that has its address stays:
+    the phone then says that it was deleted.</dd>
+</dl>

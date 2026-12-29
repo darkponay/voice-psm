@@ -1,0 +1,14 @@
+<h2>Settings</h2>
+<p>System > Settings holds what all the services share. The login, CUCM's address and the time zone are set on Voice Apps
+Administration, for all the applications.</p>
+{%- import "voiceapps/fields.html" as kit with context %}
+{%- for legend, fields in settings %}
+
+<h3>{{ legend }}</h3>
+{{ kit.descriptions(fields) }}
+{%- endfor %}
+
+<h3>What Open-Meteo receives</h3>
+<p>When you save a city, or ask for its other places, its name. Then, while phones show its weather, its position, rounded to about a
+kilometer: twice an hour at most, or every two minutes when Open-Meteo gives no answer. The requests come from this server, never
+from a phone. Open-Meteo's free offer is for a use that is not commercial.</p>

@@ -1,0 +1,54 @@
+<h2>Menus</h2>
+<p>Services > Menus lists the menus. A menu has {{ most }} entries at most, and each one opens a service or another menu.</p>
+{%- import "voiceapps/fields.html" as kit with context %}
+
+<h3>Menu Information</h3>
+{{ kit.descriptions(menu) }}
+
+<h3>Menu Entries</h3>
+<dl>
+  <dt>Order</dt>
+  <dd>The place of the entry. To move one, type the number of the place where it goes, then Save.</dd>
+  <dt>Text</dt>
+  <dd>What the phone shows. Empty: the name of what the entry opens.</dd>
+  <dt>Opens</dt>
+  <dd>A service or another menu.</dd>
+  <dt>Icon</dt>
+  <dd>In a list with icons. The phones show {{ most_rich }} entries at most with icons: a longer menu is a plain list.</dd>
+  <dt>Zone</dt>
+  <dd>In a menu on a picture: the left, the top, the right and the bottom of the place that opens the entry, in points of the picture, as
+    in 10, 20, 120, 80. A picture that was too large was reduced: the points are those of the size that the page shows. Click the name of the picture to see the zones that are saved, with their numbers. Where two zones
+    meet, the first entry wins. An entry without a zone is only in the list. {{ most_rich }} zones at most.</dd>
+  <dt>Remove</dt>
+  <dd>Tick it, then Save. What the entry opens is not deleted.</dd>
+</dl>
+<p>There are always three empty rows after the last entry: Save adds others.</p>
+
+<h3>A menu on a picture</h3>
+<ol>
+  <li>Choose the kind “Menu on a Picture”, then Save.</li>
+  <li>Choose the <b>Picture File</b>, then Save. {{ picture.help }}</li>
+  <li>Type the zones, then Save.</li>
+</ol>
+<p>A menu on a picture is chosen with a finger. The phones that have no touch screen show the picture with the number of each
+entry; their softkey <b>List</b> opens the entries with the same numbers. The models without pictures show this list at once.</p>
+
+<h3>Phones</h3>
+<p>The phones that may open this menu, and all that it leads to. <b>Add Phones</b> adds some; tick <b>Remove</b>, then Save, to take
+some away.</p>
+
+<h3>Address</h3>
+<p>For an IP Phone Service of CUCM, which the phone shows under its Services key or on a Service URL button. Leave
+<b>#DEVICENAME#</b> as it is: each phone writes its own name there. The address never changes, even when the menu has another
+name.</p>
+
+<h3>Buttons</h3>
+<dl>
+  <dt>Save</dt>
+  <dd>The phones show the change the next time that they open the menu.</dd>
+  <dt>Copy</dt>
+  <dd>Opens a new menu with the same entries and the same picture, without its name and its phones. When the first menu is
+    changed or deleted before you save, the page says so, and nothing is saved.</dd>
+  <dt>Delete, Delete Selected</dt>
+  <dd>Ask first. The entries of the other menus that open this one are deleted too, but not what it opens.</dd>
+</dl>

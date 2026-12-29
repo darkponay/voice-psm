@@ -1,0 +1,78 @@
+# PSM
+
+**Phone Services Manager**: PSM makes the menus and the services that Cisco IP phones show, and gives them to the
+phones.
+
+Not a Cisco product.
+
+## What it is for
+
+A Cisco IP phone shows menus, texts and pictures that a web server gives it, in Cisco's own XML. Each model takes them
+in its own way: a 7975 has a color touch screen, a 7942 shows grays, a 7841 shows no picture. To write these pages by
+hand, for every model, is long work.
+
+With PSM, you describe a menu once on a web page. Each phone receives it in the richest form that its model can show.
+
+It is for the administrator of a Cisco Unified Communications Manager (CUCM), at the office or at home.
+
+![Menu Configuration: a menu with icons, its three entries, the phones that may open it and its address](docs/images/menu.png)
+
+## What it does
+
+- **Menus**: a list, a list with icons, or a menu on a picture, such as the plan of a house whose rooms are touched.
+- **Services made from templates**: the weather of a city, a text, a picture. The template is filled in once for each
+  service: one for Lyon, another one for Paris.
+- **Every model receives what it can show**: the size of the picture, its colors, icons or none. A phone without
+  pictures gets the same in a text or in a list.
+- **The phones' languages**: PSM's own texts are in English, French, German or Spanish, as CUCM says of each phone.
+- **Each phone opens only what was chosen for it**, and only from the address that CUCM shows for it.
+- **An address that never changes**, for an IP Phone Service of CUCM: the phone shows it under its Services key, or on
+  a key of its own.
+
+![The same two things on two phones: the weather and the plan of a house, on a color touch screen and on a cordless
+phone](docs/images/on-the-phones.png)
+
+## What it does not do
+
+- It never writes to CUCM: you add the IP Phone Service there yourself, with the address that the page gives.
+- It does not show on its pages what a phone will look like: open the menu on a phone to see it.
+- It has no users or roles of its own: CUCM decides who is an administrator, and every administrator has every right.
+- It does not protect a menu by a password: a person who holds the phone opens what the phone may open.
+- It encrypts nothing between the phones and this server: put no secret in a menu.
+
+## How it works
+
+```
+administrator's browser ── HTTPS ── Apache ── PSM ── Voice Apps (login, CUCM's phones) ── CUCM publisher
+                                      │        │
+        phones ── HTTP, port 80 ──────┘        └── HTTPS ── Open-Meteo (the weather)
+```
+
+A phone asks for a page with its own name. PSM looks at three things: is it a phone of CUCM, does the request come
+from the address that CUCM shows for it, and was this menu chosen for it. Then it writes the page for its model and
+its language.
+
+PSM asks CUCM nothing itself: Voice Apps reads the phones once for all its applications.
+
+It is installed by [Voice Apps](https://github.com/darkponay/voice-apps), next to the other applications of the same
+server, and shares their login page and their menu.
+
+## Documentation
+
+| You want to | Read |
+|---|---|
+| install it, make a first menu, upgrade it, remove it | [Set up](docs/setup.md) |
+| work with its pages and its commands | [Use](docs/use.md) |
+| find what is wrong, and correct it | [Troubleshoot](docs/troubleshoot.md) |
+| look up a setting, a phone model, a file, what the installer does | [Reference](docs/reference.md) |
+| work on its code | [Develop](docs/develop.md) |
+
+The pages have their own help: **Help > Contents**, and **Help > This Page**.
+
+The weather comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), and the places from
+[GeoNames](https://www.geonames.org/). The letters of the pictures are Liberation Sans (SIL Open Font License 1.1).
+
+## Status
+
+> PSM 0.1.0. It was written from Cisco's guides for developers, and tested with phones played by the tests. No real
+> phone has opened its menus yet: read [what was not tested](docs/develop.md#not-tested) before you count on it.
