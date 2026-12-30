@@ -18,9 +18,11 @@ from voiceapps_client import Settings, VoiceApps
 from voiceapps_client.phones import Phone, Phones
 
 from voicepsm import weather
+from voicepsm.ahead import Ahead
 from voicepsm.config import Config
 from voicepsm.phone.texts import language
 from voicepsm.phone.views import PhoneViews
+from voicepsm.satellite import Satellite
 from voicepsm.store import Store
 
 if TYPE_CHECKING:
@@ -30,18 +32,22 @@ APP = "voice-psm"  # the application's name for Voice Apps: its product file, it
 log = logging.getLogger(__name__)
 
 # The settings of the page System > Settings, and what they are until somebody changes them.
-DEFAULTS: dict[str, Any] = {"weather.on": True, "weather.units": "c", "weather.key": "", "phones.language": "en"}
+DEFAULTS: dict[str, Any] = {"weather.on": True, "weather.units": "c", "weather.key": "", "satellite.on": True,
+                            "phones.language": "en"}
 
 
 class State:
     """What the pages and the service use."""
 
-    def __init__(self, config: Config, store: Store, apps: VoiceApps, forecasts: weather.Weather | None = None) -> None:
+    def __init__(self, config: Config, store: Store, apps: VoiceApps, forecasts: weather.Weather | None = None,
+                 satellite: Satellite | None = None) -> None:
         self.config = config
         self.store = store
         self.apps = apps  # the common login, and CUCM's settings
         self.phones = Phones(apps, lists=("phones", "locales"))  # CUCM's phones, their addresses and their languages
         self.weather = forecasts or weather.Weather()
+        self.satellite = satellite or Satellite()
+        self.ahead = Ahead(self)
         self.settings = Settings()  # CUCM's address, the time zone... as Voice Apps last gave them; empty at the start
         self.options: dict[str, Any] = {}
         self.take_options()
@@ -63,8 +69,14 @@ class State:
     def take_options(self) -> None:
         """PSM's own settings, at the start and after each change."""
         self.options = {**DEFAULTS, **self.store.settings()}
-        self.weather.options = weather.Options(self.options["weather.on"], self.options["weather.units"] == "f",
-                                               self.options["weather.key"])
+        options = weather.Options(self.options["weather.on"], self.options["weather.units"] == "f", self.options["weather.key"])
+        # What was asked ahead before a change may be old: until the next look at the services, the phones ask themselves.
+        if options != self.weather.options:
+            self.weather.options = options
+            self.weather.follow([])
+        if self.options["satellite.on"] != self.satellite.on:
+            self.satellite.on = self.options["satellite.on"]
+            self.satellite.follow([])
 
     async def take_settings(self, settings: Settings) -> None:
         """Voice Apps' settings: once at the start, then each time an administrator changes them."""
@@ -83,9 +95,12 @@ class State:
         """What voice-apps-install and an administrator read. Only what is known already: it must answer at once, also
         when Voice Apps or CUCM do not."""
         said = {None: "not asked yet", True: "answers", False: "does not answer"}[self.apps.answering]
-        forecasts = "off" if not self.options["weather.on"] else self.weather.problem or "no problem"
+        def state(on: bool, problem: str) -> str:
+            return (problem or "no problem") if on else "off"
+
         return {"ready": self.apps.answering is True, "login (voice-apps)": said, "CUCM's phones": self.phones.health(),
-                "weather": forecasts}
+                "weather": state(self.options["weather.on"], self.weather.problem),
+                "satellite": state(self.options["satellite.on"], self.satellite.problem)}
 
 
 def create_app(state: State, views: Views) -> Starlette:
@@ -95,10 +110,12 @@ def create_app(state: State, views: Views) -> Starlette:
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
-        """Beside the pages, as long as the service runs: Voice Apps' settings and CUCM's phones are followed."""
+        """Beside the pages, as long as the service runs: Voice Apps' settings and CUCM's phones are followed, the weather and the
+        satellite are asked ahead."""
         known = state.settings if state.settings.ready else None
         tasks = [asyncio.create_task(state.apps.watch(state.take_settings, known)),
-                 asyncio.create_task(state.phones.watch(state.keep_phones))]
+                 asyncio.create_task(state.phones.watch(state.keep_phones)),
+                 asyncio.create_task(state.ahead.watch())]
         yield
         for task in tasks:
             task.cancel()
@@ -110,6 +127,7 @@ def create_app(state: State, views: Views) -> Starlette:
             except sqlite3.Error as err:
                 log.warning("the copy of CUCM's phones could not be kept: %s", err)
         await state.weather.aclose()
+        await state.satellite.aclose()
         await state.apps.aclose()
 
     # http_error: Starlette's own answers (404, 405...) carry the pages' security headers too.

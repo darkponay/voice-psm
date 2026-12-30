@@ -15,8 +15,9 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
   setup](https://github.com/darkponay/voice-apps/blob/main/docs/setup.md#cucm-setup). Without them, no phone gets its
   menus.
 - The server reaches the Internet over HTTPS: GitHub (this repository), `pypi.org` and `files.pythonhosted.org`
-  (Python's libraries). For the weather, also `api.open-meteo.com` and `geocoding-api.open-meteo.com`. With an API Key
-  of Open-Meteo, `customer-api.open-meteo.com` in place of the first one.
+  (Python's libraries). For the cities of the weather and of the satellite, also `geocoding-api.open-meteo.com`. For
+  the weather, `api.open-meteo.com`, or `customer-api.open-meteo.com` with an API Key of Open-Meteo. For the
+  satellite, `view.eumetsat.int`.
 - The phones reach the server on port 80, and find its name in the DNS.
 - The phones keep their own address up to this server. When a router or a proxy puts another one in its place, PSM
   refuses them.
@@ -32,7 +33,7 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
    `https://github.com/darkponay/voice-psm`
 
 3. The page says what it found. Click **Install**, and wait for "Installation Status" to say "Installation successful:
-   Phone Services Manager 0.1.0 is installed and running." (with the version you install). You may leave the page
+   Phone Services Manager 0.2.0 is installed and running." (with the version you install). You may leave the page
    meanwhile: the installation goes on.
 
 It takes a minute or two. Apache restarts at the end: every application of the server is unreachable for a few
@@ -62,7 +63,7 @@ The same on the server's command line, as root: `voice-apps-install https://gith
    `http://svc.example.net/psm/phone/menu/1?name=#DEVICENAME#`.
 6. Give it to the phone: [Put a menu on a phone](use.md#put-a-menu-on-a-phone).
 
-**System > Settings** has the units of the temperatures, and turns the weather off.
+**System > Settings** has the units of the weather, and turns the weather and the satellite off.
 
 The pages have the same steps in their help: **Help > Contents**, then "PSM Administration Overview", "To begin".
 

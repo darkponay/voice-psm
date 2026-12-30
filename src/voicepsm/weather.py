@@ -1,20 +1,22 @@
 """The weather, from Open-Meteo (https://open-meteo.com/): the forecast of a place, and the places that have a name.
 
-One question per place and per half hour at most, however many phones show it. When Open-Meteo does not answer, it is asked
-again every two minutes at most, and the last forecast is given for a while, with its time. The forecasts are in memory only:
-a restart loses them. Open-Meteo receives the name typed on a service's page, then the position
-of the place, rounded to a kilometer or so: nothing about a phone or a person.
+One question per place and per half hour, however many phones show it: the answer has the drawing of the weather and its graphs.
+The places that a phone may open are asked ahead (ahead.py): the phone gets what is there, and does not wait. When Open-Meteo does
+not answer, it is asked again every two minutes at most, and the last forecast is given for a while, with its time. The forecasts are in memory only: a restart loses them. Open-Meteo receives the name typed on a service's
+page, then the position of the place, rounded to a kilometer or so: nothing about a phone or a person.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -33,6 +35,7 @@ PHONE_WAIT = 4.0  # what a phone waits for a new forecast when there is one to s
 TIMEOUT = 8.0  # of a whole question
 CONNECT_TIMEOUT = 5.0  # of its beginning
 DAYS = 4  # today and the next three
+HOURS = 48  # of the graphs, from the present one
 MOST_PLACES = 10  # of one search
 MOST_KEPT = 500  # forecasts and searches kept in memory
 
@@ -88,17 +91,38 @@ class Day:
 
 
 @dataclass(frozen=True)
+class Hour:
+    """A value that Open-Meteo does not know is None."""
+
+    time: datetime  # of the place, without a time zone
+    daylight: bool
+    temperature: float | None
+    rain: float | None  # and snow, in water, during the hour that ends at this time
+    wind: float | None
+    gusts: float | None
+
+
+@dataclass(frozen=True)
 class Forecast:
     asked_at: datetime  # UTC
     temperature: int
     kind: str  # a value of KINDS; "": a code that is not known
     daylight: bool
     days: tuple[Day, ...]  # the first one is today
-    fahrenheit: bool = False
+    fahrenheit: bool = False  # and miles and inches
+    hours: tuple[Hour, ...] = ()  # the first one is the present one
 
     @property
     def unit(self) -> str:
         return "°F" if self.fahrenheit else "°C"
+
+    @property
+    def rain_unit(self) -> str:
+        return "in" if self.fahrenheit else "mm"
+
+    @property
+    def wind_unit(self) -> str:
+        return "mph" if self.fahrenheit else "km/h"
 
 
 class Weather:
@@ -111,6 +135,7 @@ class Weather:
         self._failed: dict[tuple, float] = {}  # when the last question had no answer
         self._asking: dict[tuple, asyncio.Task[Forecast]] = {}
         self._places: dict[tuple[str, str], tuple[float, list[Place]]] = {}
+        self._followed: dict[tuple[float, float], None] = {}  # the positions that renew() asks for
 
     async def aclose(self) -> None:
         for task in self._asking.values():
@@ -170,23 +195,43 @@ class Weather:
 
     # ----- the forecasts ----------------------------------------------------------------------------------------------
 
+    def follow(self, places: Iterable[Place]) -> None:
+        """From now on, renew() asks for these ones, and the phones no longer do."""
+        self._followed = dict.fromkeys(_position(place) for place in places)
+
+    async def renew(self) -> None:
+        """Asks for the forecasts that are followed and that are missing or old, one after the other. After a question without an
+        answer, the others wait for the next time: they come first then."""
+        def failed(position: tuple[float, float]) -> float:
+            return self._failed.get((*position, self.options.fahrenheit), -math.inf)
+
+        for position in sorted(self._followed, key=failed):
+            options = self.options
+            key = (*position, options.fahrenheit)
+            if not options.on:
+                return
+            if self._age(key) < FRESH_SECONDS or not self._may_ask(key):
+                continue
+            task = self._start(key, options)
+            await asyncio.wait({task})
+            if task.cancelled() or task.exception() is not None:
+                return
+
     async def forecast(self, place: Place) -> Forecast | None:
         """None: there is none to show now."""
         options = self.options
         if not options.on:
             return None
-        key = (round(place.latitude, 2), round(place.longitude, 2), options.fahrenheit)
-        now = self._clock()
-        asked, last = self._forecasts.get(key, (0.0, None))
-        if last is not None and now - asked < FRESH_SECONDS:
-            return last
-        old = last if last is not None and now - asked < OLDEST_SECONDS else None
-        if key in self._failed and now - self._failed[key] < RETRY_SECONDS:
+        key = (*_position(place), options.fahrenheit)
+        age = self._age(key)
+        old = self._forecasts[key][1] if age < OLDEST_SECONDS else None
+        if age < (OLDEST_SECONDS if key[:2] in self._followed else FRESH_SECONDS):
             return old
-        task = self._asking.get(key)
-        if task is None:  # the phones that ask together wait for one question
-            task = self._asking[key] = asyncio.create_task(self._new_forecast(key, options))
-            task.add_done_callback(lambda done: self._asked(key, done))
+        task = self._asking.get(key)  # the phones that ask together wait for one question
+        if task is None:
+            if not self._may_ask(key):
+                return old
+            task = self._start(key, options)
         # The question goes on when this phone no longer waits for it.
         await asyncio.wait({task}, timeout=PHONE_WAIT if old else TIMEOUT + 1)
         if not task.done() or task.cancelled():
@@ -195,6 +240,18 @@ class Weather:
             return task.result()
         except WeatherError:
             return old
+
+    def _age(self, key: tuple) -> float:
+        """Of a forecast, in seconds; without end when there is none."""
+        return self._clock() - self._forecasts[key][0] if key in self._forecasts else math.inf
+
+    def _may_ask(self, key: tuple) -> bool:
+        return key not in self._asking and not (key in self._failed and self._clock() - self._failed[key] < RETRY_SECONDS)
+
+    def _start(self, key: tuple, options: Options) -> asyncio.Task[Forecast]:
+        task = self._asking[key] = asyncio.create_task(self._new_forecast(key, options))
+        task.add_done_callback(lambda done: self._asked(key, done))
+        return task
 
     def _asked(self, key: tuple, task: asyncio.Task[Forecast]) -> None:
         del self._asking[key]
@@ -206,26 +263,52 @@ class Weather:
         params: dict[str, Any] = {
             "latitude": latitude, "longitude": longitude, "current": "temperature_2m,weather_code,is_day",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min", "timezone": "auto", "forecast_days": DAYS,
-            "temperature_unit": "fahrenheit" if options.fahrenheit else "celsius",
+            "hourly": "is_day,temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m", "forecast_hours": HOURS,
+            "temperature_unit": "celsius", "precipitation_unit": "mm", "wind_speed_unit": "kmh",
         }
+        if options.fahrenheit:
+            params |= {"temperature_unit": "fahrenheit", "precipitation_unit": "inch", "wind_speed_unit": "mph"}
         if options.key:
             params["apikey"] = options.key
         data = await self._ask(ANSWERS[bool(options.key)], params)
         try:
-            current, daily = data["current"], data["daily"]
+            current, daily, hourly = data["current"], data["daily"], data["hourly"]
             days = tuple(Day(date.fromisoformat(day), KINDS.get(int(code), ""), round(low), round(high)) for day, code, low, high in
                          zip(daily["time"], daily["weather_code"], daily["temperature_2m_min"], daily["temperature_2m_max"],
                              strict=True))[:DAYS]
-            if not days:
+            clock = _clock_of(data)
+            hours = tuple(Hour(clock(datetime.fromisoformat(at)), bool(light), *map(_measure, values)) for at, light, *values in
+                          zip(hourly["time"], hourly["is_day"], hourly["temperature_2m"], hourly["precipitation"],
+                              hourly["wind_speed_10m"], hourly["wind_gusts_10m"], strict=True))[:HOURS]
+            if not days or not hours:
                 raise ValueError
             forecast = Forecast(datetime.now(UTC), round(current["temperature_2m"]), KINDS.get(int(current["weather_code"]), ""),
-                                bool(current["is_day"]), days, options.fahrenheit)
+                                bool(current["is_day"]), days, options.fahrenheit, hours)
         except (KeyError, TypeError, ValueError):
             raise self._no_answer("Open-Meteo's answer is not understood") from None
         self._understood()
         _keep(self._forecasts, key, (self._clock(), forecast))
         self._failed.pop(key, None)
         return forecast
+
+
+def _position(place: Place) -> tuple[float, float]:
+    """What Open-Meteo receives of a place: to a kilometer or so."""
+    return round(place.latitude, 2), round(place.longitude, 2)
+
+
+def _clock_of(data: Mapping[str, Any]) -> Callable[[datetime], datetime]:
+    """From an hour of an answer to the one that the clocks of the place show. Open-Meteo counts all of them with the difference
+    to UTC of now: they are an hour wrong after a change to summer or winter time."""
+    try:
+        zone, now = ZoneInfo(data["timezone"]), timedelta(seconds=int(data["utc_offset_seconds"]))
+    except (KeyError, ValueError, OSError):  # a time zone that this server does not know
+        return lambda at: at
+    return lambda at: (at - now).replace(tzinfo=UTC).astimezone(zone).replace(tzinfo=None)
+
+
+def _measure(value: Any) -> float | None:
+    return None if value is None else float(value)
 
 
 def _keep(kept: dict, key: Any, value: Any) -> None:

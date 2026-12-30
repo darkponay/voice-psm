@@ -1,7 +1,7 @@
 # Work on PSM
 
 PSM is a Python application (3.11 or later): Starlette and Jinja2 for the pages, Pillow for the pictures, httpx for
-the weather, SQLite for the data. To create an application of your own: [Create an
+the weather and the satellite, SQLite for the data. To create an application of your own: [Create an
 application](https://github.com/darkponay/voice-apps/blob/main/docs/developers/README.md).
 
 ## Run the tests
@@ -17,7 +17,7 @@ python3 -m venv .venv
 
 On Windows, the same with `.venv\Scripts\` in place of `.venv/bin/`.
 
-- No test needs a network, a CUCM or a phone: `tests/conftest.py` plays the phones and Open-Meteo, and
+- No test needs a network, a CUCM or a phone: `tests/conftest.py` plays the phones, Open-Meteo and EUMETSAT, and
   `voiceapps_client.testing` plays Voice Apps.
 - `python tests/show_pages.py` shows the pages in the browser of your own computer, with made-up menus. Its first
   lines say how to see what a phone receives.
@@ -39,7 +39,10 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `models.py` | what each phone model can show |
 | `templates.py` | the templates of the services, and their fields |
 | `weather.py` | the questions to Open-Meteo |
-| `pictures.py` | the pictures that are sent, and those that PSM draws: the weather, the icons |
+| `satellite.py` | the questions to EUMETSAT, and the pictures that a phone may show |
+| `ahead.py` | which cities and which maps are asked before a phone does, every half minute |
+| `pictures.py` | the pictures that are sent, those that PSM draws (the weather, the icons), and what it writes on those of the satellite |
+| `graphs.py` | the graphs of the weather |
 | `phone/views.py` | the pages of the phones: who asks, and what this model receives |
 | `phone/xml.py` | Cisco's XML objects |
 | `phone/texts.py` | PSM's own words on the phones, in four languages |
@@ -60,7 +63,9 @@ Rules to keep:
   useful for an HTTP error. A picture that is refused, and an address that PSM never gave, are a 404.
 - **An address that was given stays good**: a phone may keep it for years. Never use a number again, never change a
   path.
-- **Nothing of the phones goes to Open-Meteo**, nor to another service.
+- **Nothing of the phones goes to Open-Meteo or to EUMETSAT**, nor to another service.
+- **A phone does not wait for a service outside**: `ahead.py` has it asked before, for the services that a phone may
+  open, and for no other one.
 - **Ask Voice Apps for the phones, never CUCM.** It reads them once for every application.
 - **The database**: add a step at the end of `MIGRATIONS`, in `store.py`. Never change a step that was published.
 - **A new template** is an entry of `TEMPLATES`, a branch in `PhoneViews._service`, and lines in
@@ -80,16 +85,19 @@ To try a version that is not published, on a server with Voice Apps, as root, fr
 
 ## Not tested
 
-PSM was written from Cisco's documents, and tested with phones played by the tests. To check with real ones:
+PSM was written from Cisco's documents, and tested with phones played by the tests. On a real Cisco 7975 in French, a
+menu with icons and the weather work: the size, the colors, the softkeys, a line opened with Select or with its
+number, and the way back with "Exit". To check with real phones:
 
-- **Each model**: the size of its page, the icons, how fast a picture comes.
+- **Each other model**: the size of its page, the icons, how fast a picture comes.
 - **A menu on a picture**: the touch on a 7970, 7971, 7975 and IP Communicator; the numbers and the softkey **List**
   on the others.
 - **Whole Width of the Screen** (`WindowMode="Wide"`), on the phones 7941 to 7975.
+- **The graphs of the weather**: are the thin lines and the small letters readable on each screen?
+- **The satellite**: how fast its pictures come, the five softkeys on each model, and how the clouds look in few
+  colors.
 - **The refresh of the weather**, every 15 minutes, and what "Exit" goes back to after it.
 - **The softkeys**: their places, and the length of their names in the four languages. The 8941, 8945, 8961, 9951 and
   9971 put their own "Exit" first, on the left.
 - **The title of a page** on the 6921, 6941, 6945 and 6961, and **the letters** of another alphabet on the 7900.
 - **The German and Spanish texts**, by somebody who speaks these languages.
-- **Open-Meteo's real answers**: the tests play them, as its documentation describes them.
-- **The installation** on a real server.

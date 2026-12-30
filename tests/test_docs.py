@@ -9,11 +9,11 @@ from pathlib import Path
 import voiceapps_client
 from voiceapps_client import forms
 
-from voicepsm import cli, weather
+from voicepsm import ahead, cli, satellite, weather
 from voicepsm.models import MODELS
 from voicepsm.phone import texts, xml
 from voicepsm.server import DEFAULTS
-from voicepsm.templates import TEMPLATES
+from voicepsm.templates import DISTANCES, TEMPLATES
 from voicepsm.web import common, menus, settings
 from voicepsm.web.phones import MODEL_COLUMNS, look_words, size_words
 
@@ -65,7 +65,11 @@ def test_the_limits_are_the_ones_of_the_code():
     assert f"{xml.LONGEST_NAME} characters; {xml.LONGEST_ZONE_NAME} on a picture" in text and f"{xml.LONGEST_TEXT} characters" in text
     assert f"{common.MOST_PHONES}: Device > Phones shows the others" in text
     assert (weather.FRESH_SECONDS, weather.OLDEST_SECONDS, weather.RETRY_SECONDS) == (30 * 60, 6 * 3600, 2 * 60)
-    assert TEMPLATES["weather"].refresh == 15 * 60 and menus.EMPTY_ROWS == 3
+    assert TEMPLATES["weather"].refresh == 15 * 60 and menus.EMPTY_ROWS == 3 and weather.HOURS == 48
+    assert (satellite.FRESH_SECONDS, satellite.RETRY_SECONDS, satellite.SEEN) == (3 * 60, 60, 72)
+    assert (satellite.EVERY.seconds, satellite.STEP.seconds, satellite.LAST_HOURS.seconds) == (600, 1800, 6 * 3600)
+    assert satellite.MOST_FOLLOWED == 60 and ahead.EVERY == 30 and len(DISTANCES) == 5
+    assert TEMPLATES["satellite"].refresh == 600 and (DISTANCES[0], DISTANCES[-1]) == (125, 2000)
 
 
 def test_what_the_phones_say_is_explained():
@@ -73,7 +77,7 @@ def test_what_the_phones_say_is_explained():
     for page in (flat(DOCS / "troubleshoot.md"), flat(HELP / "troubleshooting.html")):
         for key in ("denied_title", "wait_title", "gone_title"):
             assert words[key] in page, key
-        assert words["no_weather"].split(".")[0] in page
+        assert words["no_weather"].split(".")[0] in page and words["no_satellite"].split(".")[0] in page
     trouble = flat(DOCS / "troubleshoot.md")
     for key in ("denied", "empty", "no_picture"):
         assert f'"{words[key]}"' in trouble, key
@@ -86,7 +90,8 @@ def test_the_messages_quoted_are_in_the_code():
     code = "".join(path.read_text(encoding="utf-8") for folder in (ROOT / "src", ROOT / "deploy", library)
                    for path in folder.rglob("*.*") if path.suffix in (".py", ".sh", ".html"))
     for text in ("it was not chosen for this phone", "is not the name of a phone", "which no longer exists", "Open-Meteo does not answer",
-                 "Open-Meteo refuses the question", "City could not be looked up.", "No place has this name.", "ip-mismatch", "shared-ip",
+                 "Open-Meteo refuses the question", "EUMETSAT does not answer", "EUMETSAT refuses the question", "EUMETSAT answers again",
+                 "The satellite does not see this city", "City could not be looked up.", "No place has this name.", "ip-mismatch", "shared-ip",
                  "not-registered", "unknown-device", "Open-Meteo answers again", "HTTPS only.", "Form refused (wrong origin).",
                  "This form was already sent, or its page is too old: nothing was done again.", "The list of CUCM's phones was not read yet",
                  "Voice Apps is not installed on this server: install it first", "correct this line, then install again",
@@ -110,7 +115,7 @@ def test_what_is_in_bold_in_the_instructions_is_on_a_page():
               "Help > Contents", "Help > This Page", "Help > About"}
     cucms = {"Device > Device Settings > Phone Services", "Service Name", "Service URL", "Service Category", "Service Type", "Enable",
              "Subscribe/Unsubscribe Services", "Subscribe", "System > Installed Applications", "Under the phone's Services key",
-             "On a key of the phone"}
+             "On a key of the phone", "System > General Settings"}
     for name in ("use.md", "troubleshoot.md"):
         text = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", (DOCS / name).read_text(encoding="utf-8"), flags=re.S))
         unknown = {b for b in re.findall(r"\*\*(.+?)\*\*", text) if b not in on_pages} - menus_ - cucms

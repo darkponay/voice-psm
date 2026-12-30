@@ -12,9 +12,9 @@ Page**.
 
 | Menu | What it is for |
 |---|---|
-| **System > Settings** | the weather and its units, the language of the phones whose locale PSM does not have |
+| **System > Settings** | the weather and its units, the satellite, the language of the phones whose locale PSM does not have |
 | **Services > Menus** | the menus: their entries, the phones that may open them, their address |
-| **Services > Services** | what the menus open: the weather of a city, a text, a picture |
+| **Services > Services** | what the menus open: the weather of a city, a satellite picture, a text, a picture |
 | **Device > Phones** | CUCM's phones, and what each one may open |
 | **Device > Phone Models** | what each model can show |
 | **Help > Contents**, **Help > This Page** | the online help, in a window of its own |
@@ -36,11 +36,13 @@ The pictures in these documents show made-up data, with simple icons in place of
 
    | Template | What the phone shows |
    |---|---|
-   | Weather | the weather of a city: now, today and the next three days |
+   | Weather | the weather of a city: now, today and the next three days. Then its [graphs](#the-graphs-of-the-weather) |
+   | Satellite Picture | the clouds around a city, now and in the last six hours: [how it works](#the-satellite-picture) |
    | Text | a text, 4000 characters at most |
    | Picture | a PNG or JPEG picture; the phones without pictures show the text that you type for them |
 
-3. Type its **Name**: the phones show it at the top of the screen, and the menus use it when an entry has no text.
+3. Type its **Name**: the menus use it when an entry has no text. The phones show it at the top of the screen too,
+   where a picture may cover it.
 4. Fill in what the template asks for, then **Save**.
 
 A city that several places have, such as Paris, is not guessed: the page shows the places, with their region and their
@@ -50,6 +52,39 @@ on the page of the service.
 PSM keeps the whole picture. One that is larger than 1600 x 1200 points is reduced to this size. Each model receives
 it at its own size, all of it, on white. With **Whole Width of the Screen**, it also covers the names of the lines, on
 the models that can do it.
+
+## The graphs of the weather
+
+On the models with pictures, the first softkey of the weather opens the next page, and the last page leads back to the
+first one:
+
+| Softkey | What it opens |
+|---|---|
+| **Graph** | the next 48 hours: the temperature, with the rain and the snow under it |
+| **Wind** | the next 48 hours: the wind and its gusts |
+| **Weather** | the weather again |
+
+The nights are gray, and a day has its name where it begins. The hours are those of the city; the time at the bottom
+of the page, the one of the forecast, is in the time zone of Voice Apps.
+
+## The satellite picture
+
+The weather satellite Meteosat makes a picture every ten minutes, and it is published about half an hour later. By
+day, it shows the true colors. At night, it shows the clouds in infrared, above the lights of the cities. PSM puts the
+city in the middle, with its name, the borders and the time of the picture.
+
+**Distance around the City**, on the page of the service, says what the phones show first: 500 km is a country such
+as France. Then the softkeys of the phone change it:
+
+| Softkey | What it does |
+|---|---|
+| **Earlier**, **Later** | the picture half an hour before, or after; six hours back at most |
+| **Update** | in the place of **Later** on the last picture: is there a newer one? |
+| **Zoom +**, **Zoom -** | closer to the city, or further: from 125 to 2000 km on each side |
+
+A picture that stays on the screen gives way to the last one after ten minutes. The satellite is above the
+equator, south of Ghana: it sees Europe but its far north, Africa, the Middle East, and a large part of South America.
+A city that it does not see is refused. The models without pictures say that they do not show them.
 
 ## Add a menu
 

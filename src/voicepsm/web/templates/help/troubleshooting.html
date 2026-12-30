@@ -13,9 +13,13 @@
     <td>The key or the service of CUCM still has the address of a menu or of a service that was deleted. Delete it too, or give it
       another address.</td></tr>
   <tr><td>The weather is not available now</td>
-    <td>Open-Meteo is off; or it does not answer, and PSM has no forecast of the last six hours for this city, as after a restart.
+    <td>Open-Meteo is off; or it does not answer, and PSM has no forecast of the last six hours for this city.
       System > Settings says its last answer. This server must reach api.open-meteo.com over HTTPS, or customer-api.open-meteo.com
       when there is an API Key. The phone asks again by itself, every quarter of an hour.</td></tr>
+  <tr><td>The satellite picture is not available now</td>
+    <td>EUMETSAT is off; or it does not answer, and PSM has no picture of the last six hours for this city at this distance. Just after a restart, it may also be too early. System > Settings says
+      its last answer. This server must reach view.eumetsat.int over HTTPS. The phone asks again by itself, every ten
+      minutes.</td></tr>
   <tr><td>An error of the phone itself, such as “XML Parse Error” or “Host not found”</td>
     <td>Check the address: it begins with http:// and ends with <code>?name=#DEVICENAME#</code>. The phone must find the name of this
       server in the DNS.</td></tr>

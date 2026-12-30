@@ -2,7 +2,7 @@
 
     python tests/show_pages.py        then open http://127.0.0.1:8089/psm/
 
-For development only. Somebody is always logged in, CUCM's images are missing, the phones and the weather are made up, and what
+For development only. Somebody is always logged in, CUCM's images are missing, the phones, the weather and the satellite are made up, and what
 is saved is lost at the end. What a phone receives: http://127.0.0.1:8089/psm/phone/menu/1?name=SEP00005E005301 (each request
 seems to come from the phone that it names). After Logout, and after a change of the Python code, start it again."""
 
@@ -15,7 +15,7 @@ from urllib.parse import parse_qs
 
 import httpx
 import uvicorn
-from conftest import ADDRESS, CORDLESS, LARGE, LYON, PARIS, PHONES, FakeOpenMeteo
+from conftest import ADDRESS, CORDLESS, LARGE, LYON, PARIS, PHONES, FakeEumetsat, FakeOpenMeteo
 from conftest import COLOR_TOUCH as TOUCH
 from PIL import Image, ImageDraw
 from voiceapps_client import COOKIE
@@ -23,6 +23,7 @@ from voiceapps_client.testing import FakeVoiceApps
 
 from voicepsm import pictures
 from voicepsm.config import Config
+from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Entry, Menu, Service, Store
 from voicepsm.weather import Place, Weather
@@ -46,7 +47,7 @@ def plan() -> bytes:
 
 
 def fill(store: Store) -> None:
-    """Three services, two menus, and the phones that open them."""
+    """Four services, two menus, and the phones that open them."""
     def place(found: dict) -> dict:
         return Place(found["id"], found["name"], found["admin1"], found["country"], found["latitude"], found["longitude"]).dump()
 
@@ -62,7 +63,10 @@ def fill(store: Store) -> None:
     menu = store.save_menu(Menu(name="House", title="Maison", about="The first menu of the family", kind="icons", entries=(
         Entry("", f"service:{lyon}", "weather"), Entry("Rooms", f"menu:{house}", "picture"),
         Entry("Wi-Fi", f"service:{wifi}", "text"))), by)
+    clouds = store.save_service(Service(name="Clouds over Lyon", template="satellite", fields={
+        "city": "Lyon", "place": place(LYON), "around": "500", "wide": False}), by)
     store.allow(f"menu:{menu}", [TOUCH, CORDLESS, LARGE])
+    store.allow(f"service:{clouds}", [TOUCH, LARGE])
     store.allow(f"service:{paris}", [LARGE])
 
 
@@ -76,7 +80,9 @@ def pages(folder: Path, site: str = f"http://127.0.0.1:{PORT}"):
     config = Config(folder / "config.toml", folder / "show.db", "", f"{site}/psm")
     store = Store(config.database)
     fill(store)
-    state = State(config, store, fake.client(), Weather(httpx.MockTransport(FakeOpenMeteo())))
+    eumetsat = FakeEumetsat()
+    state = State(config, store, fake.client(), Weather(httpx.MockTransport(FakeOpenMeteo())),
+                  Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now))
     app = create_app(state, Views(state))
     added = [(b"x-voice-psm-https", b"1"), (b"cookie", f"{COOKIE}={cookie}".encode())]
 

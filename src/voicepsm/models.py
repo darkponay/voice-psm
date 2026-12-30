@@ -88,6 +88,11 @@ def of(cucm_model: str) -> Model:
     return _BY_NAME.get(_number(cucm_model), UNKNOWN)
 
 
+def page_of(model: Model, wide: bool) -> tuple[Size | None, bool]:
+    """(the size of a picture's page on this model, is it the wide one?)"""
+    return (model.wide, True) if wide and model.wide else (model.size, False)
+
+
 def latin_only(cucm_model: str, locale: str) -> bool:
     """Is a text for this phone written in ISO 8859-1? `locale`: its User Locale in CUCM, "fr_FR"."""
     return of(cucm_model).latin and (_number(cucm_model) not in LOCAL_LETTERS or locale[:2].lower() in LATIN_LANGUAGES)

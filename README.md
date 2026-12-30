@@ -20,10 +20,10 @@ It is for the administrator of a Cisco Unified Communications Manager (CUCM), at
 ## What it does
 
 - **Menus**: a list, a list with icons, or a menu on a picture, such as the plan of a house whose rooms are touched.
-- **Services made from templates**: the weather of a city, a text, a picture. The template is filled in once for each
-  service: one for Lyon, another one for Paris.
+- **Services made from templates**: the weather of a city with its graphs, the clouds around it seen by a satellite, a
+  text, a picture. The template is filled in once for each service: one for Lyon, another one for Paris.
 - **Every model receives what it can show**: the size of the picture, its colors, icons or none. A phone without
-  pictures gets the same in a text or in a list.
+  pictures gets a menu as a list, and the weather as a text; it shows neither the graphs nor the satellite.
 - **The phones' languages**: PSM's own texts are in English, French, German or Spanish, as CUCM says of each phone.
 - **Each phone opens only what was chosen for it**, and only from the address that CUCM shows for it.
 - **An address that never changes**, for an IP Phone Service of CUCM: the phone shows it under its Services key, or on
@@ -45,7 +45,7 @@ phone](docs/images/on-the-phones.png)
 ```
 administrator's browser ── HTTPS ── Apache ── PSM ── Voice Apps (login, CUCM's phones) ── CUCM publisher
                                       │        │
-        phones ── HTTP, port 80 ──────┘        └── HTTPS ── Open-Meteo (the weather)
+        phones ── HTTP, port 80 ──────┘        └── HTTPS ── Open-Meteo (the weather), EUMETSAT (the satellite)
 ```
 
 A phone asks for a page with its own name. PSM looks at three things: is it a phone of CUCM, does the request come
@@ -53,6 +53,9 @@ from the address that CUCM shows for it, and was this menu chosen for it. Then i
 its language.
 
 PSM asks CUCM nothing itself: Voice Apps reads the phones once for all its applications.
+
+The weather and the satellite pictures of the services that a phone may open are fetched ahead: the phone does not
+wait for the services outside.
 
 It is installed by [Voice Apps](https://github.com/darkponay/voice-apps), next to the other applications of the same
 server, and shares their login page and their menu.
@@ -70,9 +73,12 @@ server, and shares their login page and their menu.
 The pages have their own help: **Help > Contents**, and **Help > This Page**.
 
 The weather comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), and the places from
-[GeoNames](https://www.geonames.org/). The letters of the pictures are Liberation Sans (SIL Open Font License 1.1).
+[GeoNames](https://www.geonames.org/). The satellite pictures contain modified [EUMETSAT](https://www.eumetsat.int/)
+Meteosat GeoColour data and NASA Black Marble (CC BY 4.0). The letters of the pictures are Liberation Sans (SIL Open
+Font License 1.1).
 
 ## Status
 
-> PSM 0.1.0. It was written from Cisco's guides for developers, and tested with phones played by the tests. No real
-> phone has opened its menus yet: read [what was not tested](docs/develop.md#not-tested) before you count on it.
+> PSM 0.2.0. It was written from Cisco's guides for developers, and tested with phones played by the tests. Of the
+> real phones, only a Cisco 7975 has opened a menu and the weather: read [what was not
+> tested](docs/develop.md#not-tested) before you count on it.

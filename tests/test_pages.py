@@ -3,7 +3,7 @@
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import COLOR_TOUCH, CORDLESS, LARGE, LYON, ORIGIN, PHONES, SITE, image_file, upload
+from conftest import COLOR_TOUCH, CORDLESS, LARGE, LYON, ORIGIN, PARIS, PARIS_TEXAS, PHONES, SITE, image_file, upload
 from voiceapps_client.reading import read
 
 from voicepsm.store import Entry, Menu, Service
@@ -101,6 +101,25 @@ def test_a_city_that_several_places_have(browser, state, meteo):
     # Another city, with one place: no question.
     read(browser.get(f"/ui/services/{service.id}")).press(browser, "Save", headers=ORIGIN, city="lyon")
     assert state.store.catalog().services[service.id].fields["place"]["name"] == "Lyon"
+
+
+def test_a_satellite_picture(browser, state, meteo):
+    page = read(browser.get("/ui/services/new?template=satellite"))
+    assert page.values["Distance around the City"].startswith("500 km")
+    page = page.press(browser, "Save", headers=ORIGIN, name="Clouds", city="Paris")
+    service = {"name": "Clouds", "city": "Paris", "around": "1000"}
+    # The satellite does not see Texas... but it does see the other Paris.
+    meteo.places["paris"][1:] = [{**PARIS_TEXAS, "longitude": -95.6}]
+    answer = page.press(browser, "Save", headers=ORIGIN, **service, place=str(PARIS_TEXAS["id"]))
+    assert answer.status_code == 400 and "does not see this city" in answer.problems["city"] and not state.store.catalog().services
+    page = answer.press(browser, "Save", headers=ORIGIN, **service, place=str(PARIS["id"]))
+    (saved,) = state.store.catalog().services.values()
+    assert saved.fields["around"] == "1000" and saved.fields["place"]["region"] == "Île-de-France" and saved.fields["wide"] is False
+    page = read(browser.get(f"/ui/services/{saved.id}"))
+    assert page.values["Place"].startswith("Paris, Île-de-France") and page.values["Distance around the City"].startswith("1000 km")
+    # Off: nothing is asked, the page says so.
+    read(browser.get("/ui/settings")).press(browser, "Save", headers=ORIGIN, satellite_on="0")
+    assert not state.satellite.on and "EUMETSAT is off" in str(read(browser.get(f"/ui/services/{saved.id}")).status)
 
 
 def test_a_city_that_cannot_be_looked_up(browser, state, meteo):

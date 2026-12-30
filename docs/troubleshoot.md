@@ -35,8 +35,10 @@ PSM's own sentences are in the language of the phone. Here they are in English.
 | "Not available now", "CUCM does not say yet where this phone is." | CUCM does not answer Voice Apps, or has not yet | The same |
 | "Deleted" | The IP Phone Service of CUCM has the address of a menu or of a service that was deleted | Delete it too, or give it another address |
 | "This menu is empty." | The menu has no entry | Add some: [Add a menu](use.md#add-a-menu) |
-| "The weather is not available now." | Open-Meteo is off; or it does not answer, and PSM has no forecast of the last 6 hours for this city, as after a restart | [The weather](#the-weather). The phone asks again by itself every 15 minutes |
-| "This phone does not show pictures." | The model has no pictures, and the service has no text for it | Type one in **Text without Pictures** |
+| "The weather is not available now." | Open-Meteo is off; or it does not answer, and PSM has no forecast of the last 6 hours for this city | [The weather](#the-weather). The phone asks again by itself every 15 minutes |
+| "The satellite picture is not available now." | EUMETSAT is off; or it does not answer, and PSM has no picture of the last 6 hours for this city at this distance. Just after a restart, it may also be too early | [The satellite](#the-satellite). The phone asks again by itself every 10 minutes |
+| "This phone does not show pictures." | The model has no pictures. A service "Picture" has no text for it | Type one in **Text without Pictures** |
+| | A service "Satellite Picture" has nothing else to show | Do not choose it for this phone: "Weather" has a text for it |
 | An error of the phone's own, such as "Host not found" or "XML Error" | The phone does not reach the server, or something else answers there | The next lines |
 
 When it is an error of the phone's own:
@@ -72,8 +74,22 @@ same.
 |---|---|---|
 | "Open-Meteo does not answer (...)" | The server does not reach it. In parentheses, the kind of error | Let the server reach `api.open-meteo.com` and `geocoding-api.open-meteo.com`, port 443. With an **API Key**, `customer-api.open-meteo.com` in place of the first one. To test: `curl -I https://api.open-meteo.com/`, or the other name |
 | "Open-Meteo refuses the question: ..." | Its own words follow: too many questions, or a key that is wrong | Correct or delete the **API Key** |
+| "Open-Meteo's answer is not understood ..." | Something else answered in its place, such as a proxy; or it has a fault | Look at what `curl` receives from the server. PSM asks again after 2 minutes |
 | "City could not be looked up. Open-Meteo is off: ..." | It is disabled | Enable it on **System > Settings**, or keep the city that is saved |
 | "No place has this name." | Its list does not have it, or not in this language | Type the name alone, or in English |
+
+## The satellite
+
+**System > Settings** shows "Last Answer" when EUMETSAT gave none the last time. `satellite`, in `/health`, says the
+same.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "EUMETSAT does not answer (...)" | The server does not reach it, or it is slow. In parentheses, the kind of error | Let the server reach `view.eumetsat.int`, port 443. To test: `curl -I https://view.eumetsat.int/` |
+| "EUMETSAT refuses the question: HTTP ..." | It is being repaired, or it does not have this picture yet | Wait: PSM asks again |
+| "EUMETSAT's answer is not ..." | Something else answered in its place, such as a proxy; or it has a fault | The same. If it stays, look at what `curl` receives from the server |
+| "The satellite does not see this city: ..." | [It is too far from it](use.md#the-satellite-picture) | There is no other satellite in PSM |
+| The time on the picture is not the one of your clock | The satellite's pictures are published half an hour later. For a whole number of hours, it is the time zone | Set the time zone of the server in Voice Apps, **System > General Settings** |
 
 ## The pages do not open
 
@@ -132,3 +148,4 @@ a phone asks for a page, what it says of itself: its model, its screen.
 | `refused menu:1 to SEP00AA00000001: it was not chosen for this phone` | [Why a phone is refused](#why-a-phone-is-refused) |
 | `SEP00AA00000001 asked for menu:1, which no longer exists` | an IP Phone Service of CUCM has an old address |
 | `Open-Meteo does not answer (ConnectError)` | [The weather](#the-weather). It is written once, then `Open-Meteo answers again` |
+| `EUMETSAT does not answer (ConnectError)` | [The satellite](#the-satellite). It is written once, then `EUMETSAT answers again` |

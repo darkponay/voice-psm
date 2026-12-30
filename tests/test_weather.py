@@ -1,6 +1,7 @@
 """The weather: what is asked of Open-Meteo, how often, and what is given when it does not answer."""
 
 import asyncio
+from datetime import date, datetime
 
 import httpx
 import pytest
@@ -40,8 +41,34 @@ def test_a_forecast():
         assert [(d.kind, d.low, d.high) for d in found.days] == [("partly", -4, 9), ("rain", 2, 11), ("snow", -12, -3), ("storm", 14, 28)]
         params = meteo.asked[0][2]
         assert params["latitude"] == "45.75" and params["temperature_unit"] == "celsius" and "apikey" not in params
+        assert len(found.hours) == weather.HOURS and (found.rain_unit, found.wind_unit) == ("mm", "km/h")
+        first, sixth = found.hours[0], found.hours[5]
+        assert (first.time, first.daylight, first.temperature, first.rain, first.wind, first.gusts) == (
+            datetime(2026, 12, 30, 14), True, 6.0, 0.0, 12.0, 30.0)
+        assert (sixth.daylight, sixth.rain, sixth.gusts) == (False, 0.4, None)
 
     run(steps)
+
+
+@pytest.mark.parametrize("today, zone, difference, hours", [
+    # Open-Meteo gives 14:00, 15:00... in the present difference to UTC, for the 48 hours.
+    (date(2026, 3, 28), "Europe/Paris", 3600, {0: "28 14:00", 11: "29 01:00", 12: "29 03:00", 40: "30 07:00"}),
+    (date(2026, 10, 24), "Europe/Paris", 7200, {0: "24 14:00", 12: "25 02:00", 13: "25 02:00", 40: "26 05:00"}),
+    (date(2026, 4, 23), "Africa/Cairo", 7200, {9: "23 23:00", 10: "24 01:00"}),
+    (date(2026, 3, 28), "Nowhere/Land", 3600, {0: "28 14:00", 40: "30 06:00"}),
+])
+def test_the_hours_are_those_of_the_clocks_of_the_place(today, zone, difference, hours):
+    meteo = FakeOpenMeteo()
+    meteo.today = today
+
+    def other(request):
+        return httpx.Response(200, json={**meteo(request).json(), "timezone": zone, "utc_offset_seconds": difference})
+
+    async def steps(asks, _meteo, clock):
+        found = (await asks.forecast(PLACE)).hours
+        assert {index: f"{found[index].time:%d %H:%M}" for index in hours} == hours
+
+    run(steps, other)
 
 
 def test_the_phones_that_ask_together_make_one_question():
@@ -78,8 +105,10 @@ def test_the_last_forecast_stays_for_a_while():
 def test_a_customer_s_key_goes_to_the_customers_address_only():
     async def steps(asks, meteo, clock):
         asks.options = Options(fahrenheit=True, key="abc-123")
-        assert (await asks.forecast(PLACE)).unit == "°F"
+        found = await asks.forecast(PLACE)
+        assert (found.unit, found.rain_unit, found.wind_unit) == ("°F", "in", "mph")
         host, _path, params = meteo.asked[0]
+        assert (params["temperature_unit"], params["precipitation_unit"], params["wind_speed_unit"]) == ("fahrenheit", "inch", "mph")
         assert host == "customer-api.open-meteo.com" and params["apikey"] == "abc-123"
         meteo.down = True
         clock.now += weather.FRESH_SECONDS + 1

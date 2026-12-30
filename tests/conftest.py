@@ -1,7 +1,7 @@
 """What the tests share: PSM as Apache, Voice Apps, CUCM's phones and Open-Meteo see it, without any of them."""
 
 import io
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -14,6 +14,7 @@ from voiceapps_client.reading import read
 from voiceapps_client.testing import FakeVoiceApps
 
 from voicepsm.config import Config
+from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Store
 from voicepsm.weather import Weather
@@ -58,7 +59,15 @@ class FakeOpenMeteo:
             found = self.places.get(params["name"].casefold())
             return httpx.Response(200, json={"generationtime_ms": 0.5, **({"results": found} if found else {})})
         days = [(self.today + timedelta(i)).isoformat() for i in range(int(params["forecast_days"]))]
+        hours = [datetime(self.today.year, self.today.month, self.today.day, 14) + timedelta(hours=i)
+                 for i in range(int(params["forecast_hours"]))]
         return httpx.Response(200, json={
+            "utc_offset_seconds": 3600, "timezone": "Europe/Paris",
+            "hourly": {"time": [at.isoformat(timespec="minutes") for at in hours], "is_day": [int(8 <= at.hour < 17) for at in hours],
+                       "temperature_2m": [round(6 - abs(at.hour - 14) * 0.7 + i * 0.05, 1) for i, at in enumerate(hours)],
+                       "precipitation": [max(0, round(2.4 - abs(i - 9) * 0.5, 1)) for i in range(len(hours))],
+                       "wind_speed_10m": [12 + i % 24 for i in range(len(hours))],
+                       "wind_gusts_10m": [None if i == 5 else 30 + 2 * (i % 24) for i in range(len(hours))]},
             "current": {"time": f"{days[0]}T14:15", "temperature_2m": self.temperature, "weather_code": 2, "is_day": 1},
             "daily": {"time": days, "weather_code": [2, 61, 73, 95], "temperature_2m_max": [9.4, 11.2, -2.6, 28.0],
                       "temperature_2m_min": [-4.2, 2.0, -12.0, 14.0]}})
@@ -78,14 +87,25 @@ def meteo():
 
 
 @pytest.fixture
-def state(tmp_path, fake, meteo):
+def eumetsat():
+    return FakeEumetsat()
+
+
+@pytest.fixture
+def state(tmp_path, fake, meteo, eumetsat):
     config = Config(Path("config.toml"), tmp_path / "test.db", "/run/voice-psm/http.sock", f"{SITE}/ui")
-    return State(config, Store(config.database), fake.client(), Weather(httpx.MockTransport(meteo)))
+    return State(config, Store(config.database), fake.client(), Weather(httpx.MockTransport(meteo)),
+                 Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now))
 
 
 @pytest.fixture
 def server(state):
-    """The service while it runs: it has read CUCM's phones."""
+    """The service while it runs: it has read CUCM's phones. It asks nothing ahead of the phones, else what is asked would
+    depend on the moment: tests/test_ahead.py does."""
+    async def nothing():
+        pass
+
+    state.ahead.watch = nothing
     with TestClient(create_app(state, Views(state)), base_url=SITE, headers={"X-Voice-Psm-Https": "1"},
                     follow_redirects=False) as client:
         while not (state.phones.ready and state.settings.ready):
@@ -98,6 +118,43 @@ def browser(server, fake):
     """An administrator who is logged in."""
     server.cookies.set(COOKIE, fake.log_in("bjones", "Bob Jones"))
     return server
+
+
+class FakeEumetsat:
+    """Answers in the place of EUMETSAT. Its clouds are gray; its borders, a cross in the middle."""
+
+    def __init__(self):
+        self.last = datetime(2026, 12, 30, 12, 10, tzinfo=UTC)
+        self.now = datetime(2026, 12, 30, 12, 41, tzinfo=UTC)
+        self.down = False
+        self.missing = {}  # a time that has no picture -> the nearest one, that is given in its place
+        self.asked = []  # the parameters
+
+    def __call__(self, request):
+        params = dict(request.url.params)
+        assert request.url.host == "view.eumetsat.int" and params["service"] == "WMS"
+        self.asked.append(params)
+        if self.down:
+            raise httpx.ConnectError("no route", request=request)
+        if params["request"] == "GetCapabilities":
+            return httpx.Response(200, headers={"content-type": "text/xml"}, text=(
+                '<WMS_Capabilities><Dimension name="time" default="' + f"{self.last:%Y-%m-%dT%H:%M:%SZ}"
+                '" units="ISO8601" nearestValue="1">2024-09-23T00:00:00.000Z/PT10M</Dimension></WMS_Capabilities>'))
+        size, out = (int(params["width"]), int(params["height"])), io.BytesIO()
+        if params["format"] == "image/png":
+            lines = Image.new("RGBA", size, (0, 0, 0, 0))
+            lines.paste((255, 255, 255, 255), (size[0] // 2 - 2, 0, size[0] // 2 + 2, size[1]))
+            lines.save(out, "PNG")
+        else:
+            Image.new("RGB", size, (120, 120, 120)).save(out, "JPEG")
+        given = self.missing.get(params.get("time", ""), "")
+        return httpx.Response(200, content=out.getvalue(), headers={"content-type": params["format"], **(
+            {"warning": f"99 Nearest value used: time={given} ISO8601 (mtg_fd:rgb_geocolour)"} if given else {})})
+
+    @property
+    def maps(self):
+        """The times of the clouds that were asked for."""
+        return [params["time"][11:16] for params in self.asked if "time" in params]
 
 
 class PhoneSide:

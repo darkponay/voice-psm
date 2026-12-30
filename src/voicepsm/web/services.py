@@ -28,6 +28,7 @@ from voiceapps_client.forms import Cell, Fact, Field, Group, Row
 from voiceapps_client.lists import Column, ListRow
 from voiceapps_client.pages import SAVE, Button, add_new, delete, list_buttons
 
+from voicepsm import satellite
 from voicepsm.phone.xml import LONGEST_TITLE
 from voicepsm.store import Catalog, NameTaken, NewPicture, Service
 from voicepsm.templates import TEMPLATES, Template
@@ -37,7 +38,7 @@ from voicepsm.web.common import FORM_SIZE, PICTURE, SERVICE, WHOLE, Text, path_o
 log = logging.getLogger(__name__)
 
 NAME = Field("name", "Name", required=True, size=32, longest=LONGEST_TITLE,
-             help="At the top of the phone's screen, and in the menus. No other service has it.")
+             help="In the menus, and at the top of the phone's screen, where a picture may cover it. No other service has it.")
 ABOUT = Field("about", "Description", longest=128, help="For the administrators. The phones do not show it.")
 FIELDS = (NAME, ABOUT)
 TEMPLATE = Field("template", "Template", "choice", tuple((t.key, f"{t.name}: {t.about[0].lower()}{t.about[1:]}")
@@ -45,12 +46,16 @@ TEMPLATE = Field("template", "Template", "choice", tuple((t.key, f"{t.name}: {t.
 COLUMNS = (Column("name", "Name"), Column("about", "Description", sort=False), Column("template", "Template"),
            Column("menus", "Menus", sort=False), Column("phones", "Phones"))
 
+FIRST_VALUES = {"around": "500"}  # of the fields of a new service that are not empty
+
 SEVERAL = "Several places have this name: choose one, then click Save."
 OTHERS = "Choose a place, then click Save."
 NO_OTHER = "No other place has this name."
 NO_CITY = "No place has this name. Try the name alone, without its region or its country."
 OFF = "Open-Meteo is off: turn it on in System > Settings to look up a city."
-OFF_NOW = "Open-Meteo is off in System > Settings: the phones say that the weather is not available."
+OFF_NOW = {"weather": "Open-Meteo is off in System > Settings: the phones say that the weather is not available.",
+           "satellite": "EUMETSAT is off in System > Settings: the phones say that the picture is not available."}
+NOT_SEEN = "The satellite does not see this city: it is above the equator, south of Ghana, and this city is too far from there."
 
 
 def place_field(places: Iterable[Place]) -> Field:
@@ -99,7 +104,7 @@ class ServicePages:
         were ticked, was a file sent with it?"""
         template = TEMPLATES[service.template]
         shown = {f.key: forms.as_text(f, getattr(service, f.key)) for f in FIELDS}
-        shown |= {f.key: forms.as_text(f, service.fields.get(f.key)) for f in template.fields}
+        shown |= {f.key: forms.as_text(f, service.fields.get(f.key, FIRST_VALUES.get(f.key))) for f in template.fields}
         errors: Mapping[str, str] = {}
         if typed is not None:
             shown, errors = {**shown, **typed.texts}, typed.errors
@@ -115,7 +120,7 @@ class ServicePages:
         if places:
             known = str(service.fields["place"]["id"]) if service.fields.get("place") and typed is None else ""
             rows.append(Row(place_field(places), shown.get("place") or known or str(places[0].id), errors.get("place", "")))
-        elif template.key == "weather" and service.fields.get("place") and typed is None:
+        elif template.city and service.fields.get("place") and typed is None:
             rows.append(Fact("Place", Place.load(service.fields["place"]).words, more=(
                 Cell("Choose another place with this name", to=f"{path_of(service.ref)}?places=1"),) if service.id else ""))
         groups: list[Group] = [Group("Service Information", info), Group(f"{template.name} Settings", rows)]
@@ -124,8 +129,9 @@ class ServicePages:
             wrong = {**errors, **({PICTURE.key: picture_error} if picture_error else {})}
             wanted = [*FIELDS, PICTURE, *template.fields, place_field(places)]
             messages.append(("error", forms.refused(wrong, wanted, new=not service.id)))
-        if template.key == "weather" and not self.state.weather.options.on and typed is None:
-            messages.append(("warning", OFF_NOW))
+        on = {"weather": self.state.weather.options.on, "satellite": self.state.satellite.on}
+        if not on.get(template.key, True) and typed is None:
+            messages.append(("warning", OFF_NOW[template.key]))
         common: dict[str, Any] = {"title": SERVICE.title, "topic": "services", "related": SERVICE.back, "upload": template.picture}
         if not service.id:
             return self.page("record.html", session, status, new=True, buttons=[SAVE], save=f"{SERVICE.path}/new", groups=groups,
@@ -147,7 +153,7 @@ class ServicePages:
         id = request.path_params["id"]
         service = self.state.store.catalog().services.get(id)
         places, messages = [], []
-        if service and service.template == "weather" and "places" in request.query_params:
+        if service and TEMPLATES[service.template].city and "places" in request.query_params:
             places, problem = await self._look_up(service.fields["city"])
             places = self._with_saved(places, service, service.fields["city"])
             messages = [("error", problem) if problem else ("info", OTHERS if len(places) > 1 else NO_OTHER)]
@@ -231,9 +237,11 @@ class ServicePages:
             picture_error = texts.required(PICTURE.label)
         values: dict[str, Any] = {f.key: typed.values.get(f.key) for f in template.fields}
         places: list[Place] = []
-        if template.key == "weather" and "city" in typed.values:
+        if template.city and "city" in typed.values:
             place, places = await self._place(form, saved, typed)
             values["place"] = place.dump() if place else None
+            if template.key == "satellite" and place and not satellite.sees(place):
+                typed.errors["city"] = texts.not_valid("City", NOT_SEEN)
         catalog = self.state.store.catalog()  # from here to the write, nothing else runs
         if saved.id:
             now = catalog.services.get(saved.id)
@@ -253,7 +261,7 @@ class ServicePages:
                                  "copy": copy}
         if typed.errors or picture_error:
             return self._service_page(session, catalog, saved, 400, picture_error=picture_error, **again)
-        if template.key == "weather" and values["place"] is None:
+        if template.city and values["place"] is None:
             return self._service_page(session, catalog, saved, 200, messages=[("warning", SEVERAL)], **again)
         service = dataclasses.replace(saved, name=typed.values["name"], about=typed.values["about"], fields=values)
         gone = self._phones_to_remove(form, catalog, saved.ref) if saved.id else []

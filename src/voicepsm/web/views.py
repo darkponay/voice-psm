@@ -121,4 +121,5 @@ class Views(MenuPages, ServicePages, PhonePages, SettingsPages, Shared, PageKit,
             else "Phones: CUCM's list was not read yet",
         ]
         return self.page("voiceapps/about.html", session, topic="overview", about=[
-            NOTICE, "Weather data by Open-Meteo.com. The places are GeoNames'."], short_name="PSM", facts=facts)
+            NOTICE, "Weather data by Open-Meteo.com. The places are GeoNames'.",
+            "The satellite pictures contain modified EUMETSAT Meteosat GeoColour data and NASA Black Marble."], short_name="PSM", facts=facts)

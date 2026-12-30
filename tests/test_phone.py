@@ -126,7 +126,7 @@ def test_the_weather(phone, house, meteo):
     answer = phone(COLOR_TOUCH).open(house["weather"])
     root = page(answer)
     assert root.tag == "CiscoIPPhoneImageFile" and root.findtext("Prompt").startswith("Open-Meteo.com, ")
-    assert keys(root) == [("Actual.", "1"), ("Quitter", "3")] and "expires" in answer.headers
+    assert keys(root) == [("Graphe", "1"), ("Actual.", "2"), ("Quitter", "3")] and "expires" in answer.headers
     assert answer.headers["refresh"] == f"900; url=http://testserver/ui/phone/{house['weather']}?name={COLOR_TOUCH}"
     assert png(phone(COLOR_TOUCH).open(root.findtext("URL"))).size == (298, 168)
     root = page(phone(TEXT_ONLY).open(house["weather"]))
@@ -135,6 +135,99 @@ def test_the_weather(phone, house, meteo):
     assert len(meteo.asked) == 1  # one forecast for all the phones
     host, _path, params = meteo.asked[0]
     assert host == "api.open-meteo.com" and not any(name in str(params) for name in EVERY_PHONE)
+
+
+def test_the_first_softkey_goes_round_the_weather_and_its_graphs(phone, house, meteo):
+    screen, seen, address = phone(COLOR_TOUCH), [], house["weather"]
+    for _ in range(4):
+        answer = screen.open(address)
+        root = page(answer)
+        address = root.findtext("SoftKeyItem/URL")
+        picture = screen.open(root.findtext("URL"))
+        assert png(picture).size == (298, 168)
+        seen.append((root.findtext("SoftKeyItem/Name"), answer.headers["refresh"].partition(COLOR_TOUCH)[2], picture.content))
+    assert [one[:2] for one in seen] == [("Graphe", ""), ("Vent", "&view=hours"), ("Météo", "&view=wind"), ("Graphe", "")]
+    assert len({one[2] for one in seen}) == 3 and seen[0] == seen[3] and len(meteo.asked) == 1
+    # A view that is not known is the weather; the models without pictures have no graph.
+    assert keys(page(screen.open(f"{house['weather']}?name={COLOR_TOUCH}&view=other")))[0] == ("Graphe", "1")
+    answer = phone(TEXT_ONLY).open(f"{house['weather']}?name={TEXT_ONLY}&view=wind")
+    assert keys(page(answer)) == [("Actual.", "1"), ("Salir", "3")] and answer.headers["refresh"].endswith(TEXT_ONLY)
+
+
+@pytest.fixture
+def clouds(state):
+    store = state.store
+    id = store.save_service(Service(name="Clouds", template="satellite", fields={
+        "city": "Lyon", "place": PLACE.dump(), "around": "500", "wide": False}), "bjones")
+    store.allow(f"service:{id}", EVERY_PHONE)
+    return f"service/{id}"
+
+
+def test_the_satellite_goes_back_and_forth_in_time(phone, clouds, eumetsat):
+    screen = phone(COLOR_TOUCH)
+
+    def look(address):
+        answer = screen.open(address)
+        root = page(answer)
+        assert root.tag == "CiscoIPPhoneImageFile" and "expires" in answer.headers
+        assert png(screen.open(root.findtext("URL"))).size == (298, 168)
+        links = {key.findtext("Name"): key.findtext("URL") for key in root.iter("SoftKeyItem")}
+        return root.findtext("Prompt"), keys(root), links, answer.headers["refresh"]
+
+    refresh = f"600; url=http://testserver/ui/phone/{clouds}?name={COLOR_TOUCH}"
+    prompt, names, links, again = look(clouds)
+    assert prompt.startswith("EUMETSAT / NASA, ") and prompt.endswith(":10") and again == refresh
+    assert names == [("Avant", "1"), ("Actual.", "2"), ("Quitter", "3"), ("Zoom -", "4"), ("Zoom +", "5")]
+    prompt, names, links, again = look(links["Avant"])
+    assert prompt.endswith(":30") and names[:3] == [("Avant", "1"), ("Après", "2"), ("Quitter", "3")]
+    assert again == refresh  # an old picture gives way to the last one
+    # The zoom stays at the same time, and the time at the same zoom.
+    prompt, names, links, again = look(links["Zoom +"])
+    assert prompt.endswith(":30") and again == f"{refresh}&around=250"
+    prompt, names, links, again = look(links["Zoom +"])
+    assert ("Zoom +", "5") not in names and ("Zoom -", "4") in names and again == f"{refresh}&around=125"
+    assert "at=" not in links["Après"]  # the last one, also when there is a newer one a few minutes later
+    prompt, names, links, again = look(links["Après"])
+    assert prompt.endswith(":10") and ("Actual.", "2") in names and again == f"{refresh}&around=125"
+    links = look(look(links["Avant"])[2]["Avant"])[2]
+    assert "at=202612301130" in links["Après"]
+    assert not any(name in str(eumetsat.asked) for name in (*EVERY_PHONE, "Lyon", "45.7", "4.8"))
+
+
+def test_the_zoom_of_the_last_picture_shows_the_last_one(phone, clouds):
+    root = page(phone(LARGE).open(clouds))
+    links = {key.findtext("Name"): key.findtext("URL") for key in root.iter("SoftKeyItem")}
+    assert "at=" not in links["Zoom -"] and "at=" in links["Früher"]
+    root = page(phone(LARGE).open(f"{clouds}?name={LARGE}&around=2000"))
+    assert [name for name, _position in keys(root)] == ["Früher", "Aktual.", "Beenden", "Zoom +"]
+
+
+def test_what_a_phone_may_not_ask_of_the_satellite(phone, clouds, eumetsat):
+    """An address that PSM never gave asks nothing more of EUMETSAT."""
+    screen = phone(COLOR_TOUCH)
+    for more in ("around=1", "around=99999", "at=209912312359", "at=202612301152", "at=abc", "at=202699999999", "at=0"):
+        assert page(screen.open(f"{clouds}?name={COLOR_TOUCH}&{more}")).findtext("Prompt").endswith(":10"), more
+        assert screen.open(f"picture/{clouds}?name={COLOR_TOUCH}&{more}").status_code == 404
+    assert set(eumetsat.maps) == {"12:10", "11:30"} and len(eumetsat.asked) == 4
+
+
+def test_the_satellite_on_the_other_models(phone, clouds, eumetsat, state):
+    store = state.store
+    root = page(phone(TEXT_ONLY).open(clouds))
+    assert root.tag == "CiscoIPPhoneText" and root.findtext("Text") == "Este teléfono no muestra imágenes." and not eumetsat.asked
+    service = store.catalog().get(clouds.replace("/", ":"))
+    store.save_service(dataclasses.replace(service, fields={**service.fields, "wide": True}), "bjones")
+    for name, size, wide in ((COLOR_TOUCH, (320, 168), "Wide"), (GRAY, (320, 144), "Wide"), (CORDLESS, (176, 140), None)):
+        root = page(phone(name).open(clouds))
+        assert root.get("WindowMode") == wide and png(phone(name).open(root.findtext("URL"))).size == size
+
+
+def test_the_satellite_that_nobody_gives(phone, clouds, eumetsat):
+    eumetsat.down = True
+    answer = phone(COLOR_TOUCH).open(f"{clouds}?name={COLOR_TOUCH}&around=250")
+    root = page(answer)
+    assert root.tag == "CiscoIPPhoneText" and "satellite" in root.findtext("Text") and root.findtext("Title") == "Clouds"
+    assert answer.headers["refresh"] == f"600; url=http://testserver/ui/phone/{clouds}?name={COLOR_TOUCH}&around=250"
 
 
 def test_the_weather_that_nobody_gives(phone, house, meteo):
@@ -156,6 +249,8 @@ def test_a_phone_that_cucm_does_not_place_yet_asks_again(phone, state, house, mo
     # It asks for the same page: the list of a menu on a picture, not the picture.
     answer = phone(CORDLESS).open(f"{house['plan']}?name={CORDLESS}&list=1")
     assert answer.headers["refresh"].endswith(f"?name={CORDLESS}&list=1")
+    answer = phone(LARGE).open(f"{house['weather']}?name={LARGE}&view=wind&other=1")
+    assert answer.headers["refresh"].endswith(f"?name={LARGE}&view=wind")
 
 
 def test_the_weather_on_a_phone_that_shows_one_line_only(phone, fake, house, state):

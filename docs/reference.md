@@ -9,9 +9,10 @@ They are set on **System > Settings**, kept in the database, and used at once, w
 
 | Field | Setting | Default | Values |
 |---|---|---|---|
-| Open-Meteo | `weather.on` | Enabled | "Disabled": nothing is sent to open-meteo.com, and the phones say that the weather is not available |
-| Units | `weather.units` | Celsius | "Celsius" or "Fahrenheit" |
+| Open-Meteo | `weather.on` | Enabled | "Disabled": nothing is sent to open-meteo.com, and the phones say that the weather is not available. No other city can be looked up, for the satellite either: the services that are saved keep theirs |
+| Units | `weather.units` | Celsius | "Celsius", with millimeters and km/h; or "Fahrenheit", with inches and miles per hour |
 | API Key | `weather.key` | empty | the key that Open-Meteo gives to its customers: 128 characters at most. Never shown again; **Delete the API Key** removes it |
+| EUMETSAT | `satellite.on` | Enabled | "Disabled": nothing is sent to view.eumetsat.int, and the phones say that the picture is not available |
 | Language of an Unknown Locale | `phones.language` | English | English, French, German or Spanish: for the phones whose User Locale is another one |
 
 The connection to CUCM, the administrators and the time zone are Voice Apps', the same for every application:
@@ -83,7 +84,8 @@ What PSM sends to each model, from Cisco's guides for developers. An empty cell:
   their User Locale is of another language, such as Russian: Cisco's guide says that they show the letters of their
   locale. It does not name the others.
 - **The title**: the 6921, 6941, 6945 and 6961 show the line at the bottom in place of the title. PSM sends them no
-  such line: the one of the weather is the last line of the text.
+  such line: the one of the weather is the last line of the text. A picture as large as the page covers the title,
+  as on a 7975: that is why the weather has the name of its city on the drawing.
 
 ## The pages of the phones
 
@@ -92,7 +94,7 @@ They are at `http://svc.example.net/psm/phone/`, and each one has the name of th
 | Address | What it gives |
 |---|---|
 | `menu/1` | a menu. With `&list=1`, as a list, whatever its kind |
-| `service/1` | a service |
+| `service/1` | a service. For the weather, `&view=hours` gives the graph of the temperature and of the rain, `&view=wind` the one of the wind. For the satellite, `&at=202612301130` gives the picture of this time, in UTC, and `&around=250` this distance in kilometers |
 | `picture/menu/1`, `picture/service/1` | the picture of a menu or of a service, for the phone's model |
 | `icon/lamp` | an icon of the menus: the same for all, without a check |
 
@@ -113,12 +115,13 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | A list | the list | the same |
 | A list with icons | the icons, with 32 entries at most; else the list | the icons too when the model has them; else the list |
 | A menu on a picture | the picture to touch, or the picture with numbers and the softkey **List** | the list |
-| The weather | a drawing | a text: a line for now and today, then one for each of the next three days |
+| The weather | a drawing, with the name of the city, and two graphs of the next 48 hours | a text: a line for now and today, then one for each of the next three days. No graph |
+| The satellite | the picture, with the borders, the city and the time | "This phone does not show pictures." |
 | A text | the text | the same |
 | A picture | the picture | the text typed for them |
 
-- The weather is asked for again every 15 minutes while it is on the screen. So is a page that says "not available
-  now".
+- The weather is asked for again every 15 minutes while it is on the screen, and the satellite every 10 minutes. So is
+  a page that says "not available now".
 - A phone keeps a menu, and "Exit" comes back to it. It does not keep the services: "Exit" leaves them.
 
 ### Limits
@@ -137,12 +140,37 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | What | When |
 |---|---|
 | The places that have a name | when a service is saved with another city, or when the other places with this name are asked for |
-| The forecast of a place | when a phone asks, if the last one is more than 30 minutes old: one question for all the phones |
-| Open-Meteo does not answer | the last forecast stays, with its time, for 6 hours. It is asked again after 2 minutes. The forecasts are in memory only: PSM has none after a restart |
+| The forecast of a place, with the values of its graphs | every 30 minutes, day and night, when a phone may open a weather service with this city: one question for all the phones. The phones get the last one, and do not wait |
+| Open-Meteo does not answer | the last forecast stays, with its time, for 6 hours. It is asked again after 2 minutes. The forecasts are in memory only: PSM asks for them again after a restart |
 
 Open-Meteo receives the name of the city, then its position, rounded to two decimals (about a kilometer), and the
 address of this server: nothing of the phones or of their users. Its free offer is for a use that is not commercial,
 with [its own limits](https://open-meteo.com/en/terms). With a key, PSM asks `customer-api.open-meteo.com`.
+
+## The satellite
+
+| What | When |
+|---|---|
+| The time of the last picture | every 3 minutes, day and night, when a phone may open a satellite service |
+| A picture | as soon as PSM knows that it is there, once for all the phones with the same size of page. The phones get those that PSM has, and do not wait |
+| The borders | once for each map |
+| After a restart, or for a new service | within half a minute, the last pictures first, then those of the last six hours: about 20 seconds for one service |
+| EUMETSAT does not answer | the last picture that PSM has of the same map stays, with its time, for 6 hours. It is asked again after a minute, then less and less often, every 10 minutes at the end. The pictures are in memory only: PSM asks for them again after a restart |
+
+The pictures are those of Meteosat Third Generation, in the composition that EUMETSAT names GeoColour: one every 10
+minutes. A phone goes back by half hours, to 6 hours before. The time on the picture is in the time zone of Voice
+Apps. A city is refused when it is more than 72 degrees away from the point under the satellite, 0° N 0° E: further,
+the ground is seen from the side.
+
+A map is a city, a distance and a size of page: a service makes five of them for each size of page of the phones that
+may open it. For five maps on a Cisco 7975, that is 720 pictures a day, about 25 MB, and 3 to 4 MB of memory; on a
+Cisco 8845, two or three times more. PSM fetches 60 maps ahead at most, those that the phones show first before the
+others. It asks for the others when a phone shows them: this phone waits, for a second or so.
+
+EUMETSAT receives the limits of a map, whose middle is the city, rounded to one decimal (about ten kilometers), and
+the address of this server: nothing of the phones or of their users. It asks for no key and no account. Its licence is
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the phones show "EUMETSAT / NASA" at the bottom of the
+page. The page **Help > About** has the whole sentence.
 
 ## Files and folders
 
@@ -174,7 +202,9 @@ that the installer replaced is kept next to it, as `.bak`.
 |---|---|---|---|
 | the administrators' browsers | this server | TCP 443 | the pages |
 | the phones | this server | TCP 80 | the menus, the services, their pictures |
-| this server | `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `customer-api.open-meteo.com` with a key | TCP 443 | the weather |
+| this server | `geocoding-api.open-meteo.com` | TCP 443 | the cities of the weather and of the satellite |
+| this server | `api.open-meteo.com`, or `customer-api.open-meteo.com` with a key | TCP 443 | the weather |
+| this server | `view.eumetsat.int` | TCP 443 | the satellite |
 | this server | the CUCM publisher | TCP 8443 | AXL and RisPort70, for Voice Apps |
 | this server | GitHub and PyPI | TCP 443 | the installation and the upgrades only |
 
@@ -205,6 +235,7 @@ curl --unix-socket /run/voice-psm/http.sock http://localhost/health
 | `login (voice-apps)` | "answers", "does not answer", or "not asked yet" |
 | `CUCM's phones` | how many, how long ago Voice Apps gave them and their addresses, and what is wrong with it (`problems`) |
 | `weather` | "no problem", "off", or why Open-Meteo gave no answer the last time |
+| `satellite` | the same, for EUMETSAT |
 
 ## Passwords and security
 

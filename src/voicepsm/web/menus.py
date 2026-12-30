@@ -41,7 +41,7 @@ NO_ZONE = "No entry has a zone yet: the phones show the list of this menu."
 
 NAME = Field("name", "Name", required=True, size=32, longest=LONGEST_TITLE,
              help="The name of the menu on these pages. No other menu has it.")
-TITLE = Field("title", "Title on the Phone", size=32, longest=LONGEST_TITLE, help="At the top of the phone's screen. Empty: the name.")
+TITLE = Field("title", "Title on the Phone", size=32, longest=LONGEST_TITLE, help="At the top of the phone's screen, where a picture may cover it. Empty: the name.")
 ABOUT = Field("about", "Description", longest=128, help="For the administrators. The phones do not show it.")
 KIND = Field("kind", "Kind", "choice", tuple(KINDS.items()),
              help="A list, a list with an icon for each entry, or a picture whose places open the entries. A phone whose model "

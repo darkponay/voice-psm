@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 from conftest import image_file
-from PIL import Image
+from PIL import Image, ImageOps
 
 from voicepsm import pictures
 from voicepsm.models import COLOR, MODELS, of
@@ -103,8 +103,32 @@ def test_every_weather_is_drawn_on_every_model_in_every_language():
         for kind in (*set(KINDS.values()), ""):
             forecast = Forecast(datetime.now(UTC), -11, kind, kind != "clear", days)
             for words in TEXTS.values():
-                data = pictures.weather(forecast, pictures.WeatherWords(words.get(kind, ""), words["days"][:4]), model, model.size)
+                data = pictures.weather(forecast, pictures.WeatherWords("Lyon", words.get(kind, ""), words["days"][:4]), model, model.size)
                 assert opened(data).size == model.size
+
+
+def test_the_weather_has_the_name_of_its_city():
+    """The drawing covers the title of the page."""
+    days = tuple(Day(date(2026, 12, 30), "clear", 1, 2) for _ in range(4))
+    forecast = Forecast(datetime.now(UTC), 7, "clear", True, days)
+    for model in (m for m in MODELS if m.pictures):
+        width, height = model.size
+        band = {}
+        for name in ("", "Lyon", "Saint-Remy-en-Bouzemont-Saint-Genest-et-Isson", "\u4eac" * 60):
+            image = opened(pictures.weather(forecast, pictures.WeatherWords(name, "Clear", ("a",) * 4), model, model.size)).convert("L")
+            top = image.crop((0, 0, width, max(14, round(height * 0.12))))
+            band[name] = ImageOps.invert(top).point(lambda v: 255 if v > 100 else 0).getbbox()
+            assert all(top.getpixel((x, y)) > 200 for x in (0, 1, width - 2, width - 1) for y in range(top.height)), (model.names, name)
+        assert band["Lyon"] and band["Lyon"] != band[""], model.names
+        left, _top, right, _bottom = band["Lyon"]
+        assert abs((left + right) / 2 - width / 2) < 3, model.names
+
+
+def test_a_name_that_is_too_long_is_cut():
+    font = pictures._font(11, True)
+    assert pictures._cut("Lyon", font, 100) == "Lyon"
+    cut = pictures._cut("Saint-Remy-en-Bouzemont-Saint-Genest-et-Isson", font, 167)
+    assert cut.endswith("…") and not cut.endswith("-…") and font.getlength(cut) <= 167 and cut.startswith("Saint-Remy")
 
 
 def test_the_icons():

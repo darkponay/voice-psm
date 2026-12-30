@@ -33,11 +33,17 @@ GROUPS = (
     ("Weather Settings", (
         Field("weather.on", "Open-Meteo", "switch", default=DEFAULTS["weather.on"],
               help="PSM asks open-meteo.com for the weather of the cities. It sends the name of a city when you save it or "
-                   "ask for its other places, then its position: nothing about the phones or the people. Disabled: nothing is sent, and the phones say that the weather is "
-                   "not available."),
+                   "ask for its other places, then its position: nothing about the phones or the people. Disabled: nothing is sent, the "
+                   "phones say that the weather is not available, and no other city can be looked up, for the satellite either."),
         Field("weather.units", "Units", "choice", (("c", "Celsius"), ("f", "Fahrenheit")), default=DEFAULTS["weather.units"],
-              help="Of the temperatures on the phones."),
+              help="Of the weather on the phones. With Celsius: millimeters and km/h. With Fahrenheit: inches and miles per hour."),
         KEY,
+    )),
+    ("Satellite Settings", (
+        Field("satellite.on", "EUMETSAT", "switch", default=DEFAULTS["satellite.on"],
+              help="PSM asks view.eumetsat.int for the pictures of the satellite, for the services that a phone may open. It sends the "
+                   "limits of a map around the city: nothing about the phones or the people. Disabled: nothing is sent, and the phones say that the "
+                   "picture is not available."),
     )),
     ("Phone Page Settings", (
         Field("phones.language", "Language of an Unknown Locale", "choice", tuple(LANGUAGES.items()),
@@ -68,8 +74,10 @@ class SettingsPages:
             for legend, fields in GROUPS}
         if options[KEY.key]:
             rows["Weather Settings"].append(Row(FORGET, "0"))
-        if options["weather.on"] and self.state.weather.problem:
-            rows["Weather Settings"].append(Fact("Last Answer", f"{self.state.weather.problem}.", "warning"))
+        for on, problem, legend in ((options["weather.on"], self.state.weather.problem, "Weather Settings"),
+                                    (options["satellite.on"], self.state.satellite.problem, "Satellite Settings")):
+            if on and problem:
+                rows[legend].append(Fact("Last Answer", f"{problem}.", "warning"))
         if errors:
             messages = [("error", forms.refused(errors, FIELDS)), *messages]
         return self.page("voiceapps/form.html", session, status, title="Settings", topic="settings", buttons=[SAVE],

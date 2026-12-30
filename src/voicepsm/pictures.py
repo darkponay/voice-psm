@@ -1,4 +1,4 @@
-"""The pictures: those that are uploaded, and those that PSM draws (the weather, the icons of the menus).
+"""The pictures: those that are uploaded, those that PSM draws (the weather, the icons of the menus), and those of the satellite.
 
 A picture that is uploaded is written again before it is kept: turned upright, on white where it is transparent, 1600 x 1200
 points at most, with nothing but its points: neither the place and the time that a camera writes, nor a comment. Each phone
@@ -15,9 +15,10 @@ from functools import lru_cache
 from importlib import resources
 from itertools import cycle
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat, UnidentifiedImageError
 
 from voicepsm.models import COLOR, Model, Size
+from voicepsm.satellite import Sky
 from voicepsm.store import NewPicture, Zone
 from voicepsm.weather import Forecast
 
@@ -33,6 +34,7 @@ ICONS = {"weather": "Weather", "lamp": "Lamp", "camera": "Camera", "lock": "Lock
 WHITE, INK, SOFT = (255, 255, 255), (32, 36, 42), (105, 112, 122)
 SUN, MOON, CLOUD, DARK_CLOUD = (250, 176, 20), (150, 160, 200), (172, 182, 194), (120, 130, 144)
 WATER, FROST, FLASH = (38, 120, 200), (110, 180, 225), (240, 150, 0)
+BORDER = (255, 222, 60)  # seen on the clouds, on the sea and at night
 TONES = {12: (15, 15, 15), 16: (31, 63, 31)}  # above black, of red, green and blue, on a screen of so many bits
 FINE = 4  # the drawings are made this many times larger, then reduced: smooth edges
 
@@ -165,12 +167,21 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(io.BytesIO(_letters(bold)), size)
 
 
-def _fitting(text: str, size: float, width: float, bold: bool = False) -> ImageFont.FreeTypeFont:
+def _fitting(text: str, size: float, width: float, bold: bool = False, least: int = 9) -> ImageFont.FreeTypeFont:
     """The letters of this size, or smaller ones when the text is too long."""
-    number = max(9, round(size))
-    while number > 9 and _font(number, bold).getlength(text) > width:
+    number = max(least, round(size))
+    while number > least and _font(number, bold).getlength(text) > width:
         number -= 1
     return _font(number, bold)
+
+
+def _cut(text: str, font: ImageFont.FreeTypeFont, width: float) -> str:
+    """The text, or its beginning when even the smallest letters are too large for it."""
+    if font.getlength(text) <= width:
+        return text
+    while text and font.getlength(f"{text}…") > width:
+        text = text[:-1].rstrip(" -")
+    return f"{text}…"
 
 
 # ----- the weather ----------------------------------------------------------------------------------------------------
@@ -180,22 +191,27 @@ def _fitting(text: str, size: float, width: float, bold: bool = False) -> ImageF
 class WeatherWords:
     """What is written on the drawing, in the phone's language."""
 
+    place: str  # "Lyon"
     now: str  # "Partly cloudy"
     days: tuple[str, ...]  # "Thu", for each of the forecast's days
 
 
 @lru_cache(maxsize=128)
 def weather(forecast: Forecast, words: WeatherWords, model: Model, page: Size) -> bytes:
-    """The PNG file of a forecast: now, and the next days."""
+    """The PNG file of a forecast: the place, now, and the next days. The place is on the drawing because the drawing covers the
+    title of the page, as a 7975 shows."""
     width, height = page
     image = Image.new("RGB", page, WHITE)
     draw = ImageDraw.Draw(image)
+    top = max(14, round(height * 0.12))
+    font = _fitting(words.place, top * 0.95, width * 0.95, bold=True, least=11)
+    draw.text((width / 2, top * 0.6), _cut(words.place, font, width * 0.95), font=font, fill=INK, anchor="mm")
     if width > 2.6 * height:  # a low and wide page: now on the left, the days on its right
-        now, days = (0, 0, round(width * 0.45), height), (round(width * 0.45), 0, width, height)
-        draw.line((now[2], height * 0.1, now[2], height * 0.9), fill=CLOUD)
+        now, days = (0, top, round(width * 0.45), height), (round(width * 0.45), top, width, height)
+        draw.line((now[2], top + height * 0.08, now[2], height * 0.92), fill=CLOUD)
     else:
-        middle = round(height * 0.5)
-        now, days = (0, 0, width, middle), (0, middle, width, height)
+        middle = round((top + height) / 2)
+        now, days = (0, top, width, middle), (0, middle, width, height)
         draw.line((width * 0.03, middle, width * 0.97, middle), fill=CLOUD)
     _now(image, draw, now, forecast, words)
     coming = list(zip(forecast.days, words.days, strict=True))[1:]
@@ -302,6 +318,42 @@ def _symbol(image: Image.Image, kind: str, left: float, top: float, side: float,
         draw.polygon([v * unit for v in (54, 58, 38, 80, 49, 80, 43, 98, 64, 73, 53, 73, 60, 58)], fill=FLASH)
     reduced = fine.resize((size, size), Image.Resampling.LANCZOS)
     image.paste(reduced, (round(left), round(top)), reduced)
+
+
+# ----- the satellite --------------------------------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=64)
+def satellite(sky: Sky, hour: str, name: str, point: tuple[float, float], model: Model, page: Size) -> bytes:
+    """The PNG file of a satellite's picture: the coasts and the borders on it, its time, and the place with its name. Raises
+    PictureError."""
+    try:
+        with Image.open(io.BytesIO(sky.clouds), formats=("JPEG",)) as clouds:
+            image = clouds.convert("RGB").resize(page, Image.Resampling.LANCZOS)
+        if sky.lines:
+            with Image.open(io.BytesIO(sky.lines), formats=("PNG",)) as lines:
+                _borders(image, lines.convert("RGBA").getchannel("A").resize(page, Image.Resampling.LANCZOS), model.look == COLOR)
+    except Exception as problem:  # a file that is cut or damaged: Pillow then raises errors of many kinds
+        raise PictureError(f"The picture cannot be read: {type(problem).__name__}.") from None
+    width, height = page
+    draw, size = ImageDraw.Draw(image), max(11, min(20, round(height * 0.08)))
+    edge = max(1, round(size / 9))
+    font, (x, y), radius = _font(size, bold=True), point, size * 0.3
+    draw.ellipse((x - radius - edge, y - radius - edge, x + radius + edge, y + radius + edge), fill=INK)
+    draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=WHITE)
+    name = _cut(name, font, width * 0.45)
+    draw.text((x + radius + size * 0.4, y), name, font=font, fill=WHITE, anchor="lm", stroke_width=edge, stroke_fill=INK)
+    draw.text((size * 0.5, size * 0.4), hour, font=font, fill=WHITE, anchor="lt", stroke_width=edge, stroke_fill=INK)
+    return png(image, model)
+
+
+def _borders(image: Image.Image, lines: Image.Image, color: bool) -> None:
+    """In yellow, with black around it; in grays, where yellow is the gray of the clouds, in black, and in white at night.
+    `lines`: how much of each point they cover."""
+    night = ImageStat.Stat(image.convert("L")).mean[0] < 90
+    line, around = (BORDER, INK) if color else (WHITE, INK) if night else (INK, WHITE)
+    image.paste(around, (0, 0, *image.size), lines.filter(ImageFilter.GaussianBlur(1)).point(lambda v: min(130, v)))
+    image.paste(line, (0, 0, *image.size), lines.point(lambda v: min(255, round(v * 1.5))))
 
 
 # ----- the icons of the menus -----------------------------------------------------------------------------------------
