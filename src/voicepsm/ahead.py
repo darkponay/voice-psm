@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from voicepsm import models
 from voicepsm.satellite import Map
 from voicepsm.store import Service
-from voicepsm.templates import DISTANCES
+from voicepsm.templates import DISTANCES, views
 from voicepsm.weather import Place
 
 if TYPE_CHECKING:
@@ -73,12 +73,15 @@ class Ahead:
                 service = catalog.get(ref)
                 if not isinstance(service, Service):
                     continue
-                if service.template == "weather":
-                    places[Place.load(service.fields["place"])] = None
-                elif service.template == "satellite" and model.pictures:
-                    page, _wide = models.page_of(model, bool(service.fields.get("wide")))
+                if service.template != "weather":
+                    continue
+                pages, place = {view.key for view in views(service.fields, model.pictures)}, Place.load(service.fields["place"])
+                if pages - {"satellite"}:
+                    places[place] = None
+                if "satellite" in pages:
+                    page, _wide = models.page_of(model, service.fields["wide"])
                     assert page  # of a model with pictures
-                    shown[(Place.load(service.fields["place"]), int(service.fields["around"]), page)] = None
+                    shown[(place, int(service.fields["around"]), page)] = None
         maps = [Map.of(place, around, page) for rank in range(len(DISTANCES)) for place, first, page in shown
                 for around in sorted(DISTANCES, key=lambda d: abs(DISTANCES.index(d) - DISTANCES.index(first)))[rank:rank + 1]]
         return list(places), maps

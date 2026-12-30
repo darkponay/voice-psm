@@ -9,13 +9,14 @@ seems to come from the phone that it names). After Logout, and after a change of
 import io
 import re
 import tempfile
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx
 import uvicorn
-from conftest import ADDRESS, CORDLESS, LARGE, LYON, PARIS, PHONES, FakeEumetsat, FakeOpenMeteo
+from conftest import ADDRESS, CORDLESS, LARGE, PARIS, PHONES, TEXT_ONLY, FakeEumetsat, FakeOpenMeteo, weather_service
 from conftest import COLOR_TOUCH as TOUCH
 from PIL import Image, ImageDraw
 from voiceapps_client import COOKIE
@@ -26,7 +27,7 @@ from voicepsm.config import Config
 from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Entry, Menu, Service, Store
-from voicepsm.weather import Place, Weather
+from voicepsm.weather import Weather
 from voicepsm.web.views import Views
 
 PORT = 8089
@@ -47,14 +48,10 @@ def plan() -> bytes:
 
 
 def fill(store: Store) -> None:
-    """Four services, two menus, and the phones that open them."""
-    def place(found: dict) -> dict:
-        return Place(found["id"], found["name"], found["admin1"], found["country"], found["latitude"], found["longitude"]).dump()
-
+    """Three services, two menus, and the phones that open them."""
     by = "bjones"
-    lyon = store.save_service(Service(name="Weather in Lyon", about="For the living room", template="weather",
-                                      fields={"city": "Lyon", "place": place(LYON)}), by)
-    paris = store.save_service(Service(name="Weather in Paris", template="weather", fields={"city": "Paris", "place": place(PARIS)}), by)
+    lyon = store.save_service(replace(weather_service("Weather in Lyon"), about="For the living room"), by)
+    paris = store.save_service(weather_service("Weather in Paris", "days", "wind", city=PARIS), by)
     wifi = store.save_service(Service(name="Wi-Fi for Guests", template="text", fields={
         "text": "Network: Guests\nAsk Alice for the password."}), by)
     house = store.save_menu(Menu(name="Plan of the House", kind="picture", wide=True, entries=(
@@ -63,10 +60,7 @@ def fill(store: Store) -> None:
     menu = store.save_menu(Menu(name="House", title="Maison", about="The first menu of the family", kind="icons", entries=(
         Entry("", f"service:{lyon}", "weather"), Entry("Rooms", f"menu:{house}", "picture"),
         Entry("Wi-Fi", f"service:{wifi}", "text"))), by)
-    clouds = store.save_service(Service(name="Clouds over Lyon", template="satellite", fields={
-        "city": "Lyon", "place": place(LYON), "around": "500", "wide": False}), by)
-    store.allow(f"menu:{menu}", [TOUCH, CORDLESS, LARGE])
-    store.allow(f"service:{clouds}", [TOUCH, LARGE])
+    store.allow(f"menu:{menu}", [TOUCH, CORDLESS, LARGE, TEXT_ONLY])
     store.allow(f"service:{paris}", [LARGE])
 
 

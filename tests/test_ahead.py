@@ -6,18 +6,18 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from conftest import COLOR_TOUCH, CORDLESS, GRAY, LYON, SITE, TEXT_ONLY, FakeEumetsat, FakeOpenMeteo
+from conftest import COLOR_TOUCH, CORDLESS, GRAY, LYON, SITE, TEXT_ONLY, FakeEumetsat, FakeOpenMeteo, place, weather_service
 from starlette.testclient import TestClient
 
 from voicepsm import ahead, satellite, weather
 from voicepsm.satellite import Map, Satellite
 from voicepsm.server import create_app
-from voicepsm.store import Entry, Menu, Service
+from voicepsm.store import Entry, Menu
 from voicepsm.templates import DISTANCES
 from voicepsm.weather import Options, Place, Weather
 from voicepsm.web.views import Views
 
-PLACE = Place(LYON["id"], "Lyon", LYON["admin1"], "France", LYON["latitude"], LYON["longitude"])
+PLACE = place(LYON)
 NORTH = Place(2, "North", "", "", 60.0, 5.0)
 SMALL = (298, 168)
 
@@ -47,9 +47,8 @@ def run(steps, answer=None):
     return asyncio.run(go())
 
 
-def service(state, name, template, place=PLACE, **fields):
-    return state.store.save_service(Service(name=name, template=template, fields={"city": place.name, "place": place.dump(), **fields}),
-                                    "bjones")
+def service(state, name, *pages, city=PLACE, **fields):
+    return state.store.save_service(weather_service(name, *pages, city=city, **fields), "bjones")
 
 
 async def turn(state):
@@ -62,9 +61,8 @@ async def turn(state):
 
 def test_only_what_a_phone_may_open(server, state):
     sky = service(state, "Clouds", "satellite", around="250", wide=True)
-    sun = service(state, "Weather", "weather")
-    service(state, "For nobody", "weather", NORTH)
-    service(state, "Clouds for nobody", "satellite", NORTH, around="500", wide=False)
+    sun = service(state, "Weather", "days", "hours")
+    service(state, "For nobody", city=NORTH)
     assert state.ahead.wanted() == ([], [])
     house = state.store.save_menu(Menu(name="House", entries=(Entry("", f"service:{sky}"), Entry("", f"service:{sun}"))), "bjones")
     state.store.allow(f"menu:{house}", [TEXT_ONLY, "SEP00AA0000FFFF"])  # no pictures; no longer in CUCM
@@ -75,9 +73,18 @@ def test_only_what_a_phone_may_open(server, state):
     assert [m.around for m in maps[::2]] == [250, 125, 500, 1000, 2000]  # what the phones show first, then the nearest zooms
 
 
+@pytest.mark.parametrize("pages, weathers, maps", [
+    ((), 1, 5), (("days",), 1, 0), (("hours",), 1, 0), (("wind",), 1, 0), (("satellite",), 0, 5), (("wind", "satellite"), 1, 5)])
+def test_nothing_is_asked_for_a_page_that_is_not_ticked(server, state, meteo, eumetsat, pages, weathers, maps):
+    state.store.allow(f"service:{service(state, 'Weather', *pages)}", [COLOR_TOUCH])
+    places, wanted = state.ahead.wanted()
+    assert (len(places), len(wanted)) == (weathers, maps)
+    server.portal.call(turn, state)
+    assert bool(meteo.asked) == bool(weathers) and bool(eumetsat.asked) == bool(maps)
+
+
 def test_after_a_turn_no_phone_waits_for_anything(server, state, meteo, eumetsat):
-    for id in (service(state, "Clouds", "satellite", around="500", wide=False), service(state, "Weather", "weather")):
-        state.store.allow(f"service:{id}", [COLOR_TOUCH, GRAY])
+    state.store.allow(f"service:{service(state, 'Weather')}", [COLOR_TOUCH, GRAY])
     server.portal.call(turn, state)
     asked = len(eumetsat.asked), len(meteo.asked)
     # Two sizes of page, five distances: the borders, and the pictures of the last six hours.
@@ -101,8 +108,7 @@ def test_after_a_turn_no_phone_waits_for_anything(server, state, meteo, eumetsat
 
 
 def test_after_a_change_of_the_settings_a_phone_does_not_get_what_was_asked_before(server, state, meteo, eumetsat):
-    for id in (service(state, "Clouds", "satellite", around="500", wide=False), service(state, "Weather", "weather")):
-        state.store.allow(f"service:{id}", [COLOR_TOUCH])
+    state.store.allow(f"service:{service(state, 'Weather')}", [COLOR_TOUCH])
     clock = state.weather._clock = state.satellite._clock = Clock()
     server.portal.call(turn, state)
 
@@ -367,12 +373,12 @@ def test_a_new_service_does_not_wait_for_the_others(state, monkeypatch, meteo, e
         return eumetsat(request)
 
     state.satellite._transport = httpx.MockTransport(slow)
-    state.store.allow(f"service:{service(state, 'Clouds', 'satellite', around='500', wide=False)}", [COLOR_TOUCH])
+    state.store.allow(f"service:{service(state, 'Clouds', 'satellite')}", [COLOR_TOUCH])
     with TestClient(create_app(state, Views(state)), base_url=SITE, headers={"X-Voice-Psm-Https": "1"}) as client:
         while len(eumetsat.asked) < 3:
             client.get("/health")
         assert not meteo.asked
-        state.store.allow(f"service:{service(state, 'Weather', 'weather')}", [COLOR_TOUCH])
+        state.store.allow(f"service:{service(state, 'Weather', 'days')}", [COLOR_TOUCH])
         while not meteo.asked:
             client.get("/health")
         assert len(eumetsat.asked) < 40  # of 66

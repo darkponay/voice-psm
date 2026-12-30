@@ -16,8 +16,9 @@ from voiceapps_client.testing import FakeVoiceApps
 from voicepsm.config import Config
 from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
-from voicepsm.store import Store
-from voicepsm.weather import Weather
+from voicepsm.store import Service, Store
+from voicepsm.templates import VIEWS
+from voicepsm.weather import Place, Weather
 from voicepsm.web.views import Views
 
 SITE = "https://testserver"
@@ -38,6 +39,19 @@ LYON = {"id": 2996944, "name": "Lyon", "admin1": "Auvergne-Rhône-Alpes", "count
 PARIS = {"id": 2988507, "name": "Paris", "admin1": "Île-de-France", "country": "France", "latitude": 48.85341, "longitude": 2.3488}
 PARIS_TEXAS = {"id": 4717560, "name": "Paris", "admin1": "Texas", "country": "United States", "latitude": 33.66094,
                "longitude": -95.55551}
+
+
+def place(found):
+    """A place, as Open-Meteo gives it, in PSM."""
+    return Place(found["id"], found["name"], found["admin1"], found["country"], found["latitude"], found["longitude"])
+
+
+def weather_service(name, *pages, city=LYON, **fields):
+    """A weather service with these pages (days, hours, wind, satellite), or with all of them."""
+    city = city if isinstance(city, Place) else place(city)
+    return Service(name=name, template="weather", fields={
+        "city": city.name, **{view.key: not pages or view.key in pages for view in VIEWS}, "wide": False, "around": "500",
+        "place": city.dump(), **fields})
 
 
 class FakeOpenMeteo:

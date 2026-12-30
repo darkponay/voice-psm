@@ -324,9 +324,9 @@ def _symbol(image: Image.Image, kind: str, left: float, top: float, side: float,
 
 
 @lru_cache(maxsize=64)
-def satellite(sky: Sky, hour: str, name: str, point: tuple[float, float], model: Model, page: Size) -> bytes:
-    """The PNG file of a satellite's picture: the coasts and the borders on it, its time, and the place with its name. Raises
-    PictureError."""
+def satellite(sky: Sky, hour: str, name: str, point: tuple[float, float], scale: tuple[int, float], model: Model, page: Size) -> bytes:
+    """The PNG file of a satellite's picture: the coasts and the borders on it, its time, the place with its name, and a scale (so
+    many kilometers, so many points). Raises PictureError."""
     try:
         with Image.open(io.BytesIO(sky.clouds), formats=("JPEG",)) as clouds:
             image = clouds.convert("RGB").resize(page, Image.Resampling.LANCZOS)
@@ -344,7 +344,18 @@ def satellite(sky: Sky, hour: str, name: str, point: tuple[float, float], model:
     name = _cut(name, font, width * 0.45)
     draw.text((x + radius + size * 0.4, y), name, font=font, fill=WHITE, anchor="lm", stroke_width=edge, stroke_fill=INK)
     draw.text((size * 0.5, size * 0.4), hour, font=font, fill=WHITE, anchor="lt", stroke_width=edge, stroke_fill=INK)
+    _scale(draw, size * 0.5, height - size * 0.5, scale, font, edge)
     return png(image, model)
+
+
+def _scale(draw: ImageDraw.ImageDraw, left: float, bottom: float, scale: tuple[int, float], font: ImageFont.FreeTypeFont, edge: int) -> None:
+    """A line as long as so many kilometers, with its two ends, and the number above it."""
+    left, right, bottom, end = round(left), round(left + scale[1]), round(bottom), round(font.size * 0.35)
+    parts = ((left, bottom - edge, right, bottom), (left, bottom - end, left + edge, bottom), (right - edge, bottom - end, right, bottom))
+    for color, more in ((INK, edge), (WHITE, 0)):
+        for x1, y1, x2, y2 in parts:
+            draw.rectangle((x1 - more, y1 - more, x2 + more, y2 + more), fill=color)
+    draw.text((left, bottom - end - edge), f"{scale[0]} km", font=font, fill=WHITE, anchor="lb", stroke_width=edge, stroke_fill=INK)
 
 
 def _borders(image: Image.Image, lines: Image.Image, color: bool) -> None:

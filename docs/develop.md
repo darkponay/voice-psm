@@ -37,7 +37,7 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `store.py` | the database, and what a phone may open (`Catalog.opened_by`) |
 | `numbers.py` | the numbers of the menus and of the services in the addresses |
 | `models.py` | what each phone model can show |
-| `templates.py` | the templates of the services, and their fields |
+| `templates.py` | the templates of the services, their fields, and the pages of the weather (`VIEWS`) |
 | `weather.py` | the questions to Open-Meteo |
 | `satellite.py` | the questions to EUMETSAT, and the pictures that a phone may show |
 | `ahead.py` | which cities and which maps are asked before a phone does, every half minute |
@@ -68,8 +68,13 @@ Rules to keep:
   open, and for no other one.
 - **Ask Voice Apps for the phones, never CUCM.** It reads them once for every application.
 - **The database**: add a step at the end of `MIGRATIONS`, in `store.py`. Never change a step that was published.
-- **A new template** is an entry of `TEMPLATES`, a branch in `PhoneViews._service`, and lines in
+- **A new template** is an entry of `TEMPLATES`, a branch in `PhoneViews.page`, and lines in
   [Use](use.md#add-a-service) and in [Reference](reference.md#what-a-phone-receives).
+- **A new page of the weather** is an entry of `VIEWS`, its drawing, its text for the models without pictures (`LINES`),
+  a step of `MIGRATIONS` that says whether the services that exist have it, and a place for its softkey: only four are
+  seen at once on most models.
+- **Every model**: a page that uses softkeys or a picture is tried on all of `MODELS`, as `tests/test_phone.py` does
+  with the weather.
 - **A new setting** is an entry of `DEFAULTS` (`server.py`), one `Field` in `web/settings.py`, and one line in
   [Reference](reference.md#settings). What it is for is written once, in the `help` of its `Field`: the online help
   shows it.
@@ -85,18 +90,21 @@ To try a version that is not published, on a server with Voice Apps, as root, fr
 
 ## Not tested
 
-PSM was written from Cisco's documents, and tested with phones played by the tests. On a real Cisco 7975 in French, a
-menu with icons and the weather work: the size, the colors, the softkeys, a line opened with Select or with its
-number, and the way back with "Exit". To check with real phones:
+PSM was written from Cisco's documents, and tested with phones played by the tests. On a real Cisco 7975 in French,
+these work: a menu with icons, a line opened with Select or with its number, the weather, its graphs, the satellite
+pictures with five softkeys, their size and their colors, and the way back with "Exit". To check with real phones:
 
 - **Each other model**: the size of its page, the icons, how fast a picture comes.
 - **A menu on a picture**: the touch on a 7970, 7971, 7975 and IP Communicator; the numbers and the softkey **List**
   on the others.
 - **Whole Width of the Screen** (`WindowMode="Wide"`), on the phones 7941 to 7975.
-- **The graphs of the weather**: are the thin lines and the small letters readable on each screen?
-- **The satellite**: how fast its pictures come, the five softkeys on each model, and how the clouds look in few
-  colors.
-- **The refresh of the weather**, every 15 minutes, and what "Exit" goes back to after it.
+- **The pages of the weather**: the softkey of each page, at its place, on each model; the hours and the wind as texts
+  on the small screens.
+- **The graphs of the weather**: are the thin lines and the small letters readable on each other screen?
+- **The satellite**, on the other models: how fast its pictures come, where the zoom is when only four softkeys are
+  seen, how the clouds and the scale look in few colors.
+- **The refresh** of the weather, every 15 minutes, and of the satellite, every 10 minutes; what "Exit" goes back to
+  after it.
 - **The softkeys**: their places, and the length of their names in the four languages. The 8941, 8945, 8961, 9951 and
   9971 put their own "Exit" first, on the left.
 - **The title of a page** on the 6921, 6941, 6945 and 6961, and **the letters** of another alphabet on the 7900.

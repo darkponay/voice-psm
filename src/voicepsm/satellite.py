@@ -64,6 +64,7 @@ LONGEST_RETRY_SECONDS = 600  # the wait of a question for them, after several on
 TROUBLE_SECONDS = 900  # what had no answer and is not asked again is forgotten
 FINE = 2  # a map is asked this many times larger than the page, then reduced: sharper
 
+SCALES = (10, 20, 50, 100, 200, 500, 1000, 2000)  # kilometers: the scale that is drawn on a picture has one of these lengths
 EARTH = 6378137.0  # its radius in meters, as the maps of the web have it
 SEEN = 72  # degrees around the point under the satellite, at 0 N 0 E: further, the ground is seen from the side
 
@@ -96,6 +97,14 @@ class Map:
         x, y = _on_map(self.latitude, self.longitude)
         width, height = self._unit * self.page[0] / 2, self._unit * self.page[1] / 2
         return ",".join(str(round(v)) for v in (x - width, y - height, x + width, y + height))
+
+    @property
+    def scale(self) -> tuple[int, float]:
+        """A round number of kilometers, and its length in points of the page: a fifth of its width at most. It is right around the
+        city: on a map of the web, the same kilometers take more points toward the pole, and fewer toward the equator."""
+        point = self.around / (min(self.page) / 2)  # kilometers
+        length = max(length for length in SCALES if length <= point * self.page[0] / 5)
+        return length, length / point
 
     def point(self, place: Place) -> tuple[float, float]:
         """Where a place is, in points of the page."""

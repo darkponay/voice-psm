@@ -20,10 +20,11 @@ It is for the administrator of a Cisco Unified Communications Manager (CUCM), at
 ## What it does
 
 - **Menus**: a list, a list with icons, or a menu on a picture, such as the plan of a house whose rooms are touched.
-- **Services made from templates**: the weather of a city with its graphs, the clouds around it seen by a satellite, a
-  text, a picture. The template is filled in once for each service: one for Lyon, another one for Paris.
+- **Services made from templates**: the weather of a city with its graphs and the clouds that a satellite sees around
+  it, a text, a picture. The template is filled in once for each service: one for Lyon, another one for Paris, with the
+  pages that you choose.
 - **Every model receives what it can show**: the size of the picture, its colors, icons or none. A phone without
-  pictures gets a menu as a list, and the weather as a text; it shows neither the graphs nor the satellite.
+  pictures gets a menu as a list, and the weather as texts, every three hours too; it does not show the satellite.
 - **The phones' languages**: PSM's own texts are in English, French, German or Spanish, as CUCM says of each phone.
 - **Each phone opens only what was chosen for it**, and only from the address that CUCM shows for it.
 - **An address that never changes**, for an IP Phone Service of CUCM: the phone shows it under its Services key, or on
@@ -79,6 +80,6 @@ Font License 1.1).
 
 ## Status
 
-> PSM 0.2.0. It was written from Cisco's guides for developers, and tested with phones played by the tests. Of the
-> real phones, only a Cisco 7975 has opened a menu and the weather: read [what was not
-> tested](docs/develop.md#not-tested) before you count on it.
+> PSM 0.3.0. It was written from Cisco's guides for developers, and tested with phones played by the tests. Of the
+> real phones, only a Cisco 7975 has opened a menu, the weather, its graphs and the satellite pictures: read [what was
+> not tested](docs/develop.md#not-tested) before you count on it.

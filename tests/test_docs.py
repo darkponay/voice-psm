@@ -13,7 +13,7 @@ from voicepsm import ahead, cli, satellite, weather
 from voicepsm.models import MODELS
 from voicepsm.phone import texts, xml
 from voicepsm.server import DEFAULTS
-from voicepsm.templates import DISTANCES, TEMPLATES
+from voicepsm.templates import DISTANCES, TEMPLATES, VIEWS
 from voicepsm.web import common, menus, settings
 from voicepsm.web.phones import MODEL_COLUMNS, look_words, size_words
 
@@ -65,11 +65,11 @@ def test_the_limits_are_the_ones_of_the_code():
     assert f"{xml.LONGEST_NAME} characters; {xml.LONGEST_ZONE_NAME} on a picture" in text and f"{xml.LONGEST_TEXT} characters" in text
     assert f"{common.MOST_PHONES}: Device > Phones shows the others" in text
     assert (weather.FRESH_SECONDS, weather.OLDEST_SECONDS, weather.RETRY_SECONDS) == (30 * 60, 6 * 3600, 2 * 60)
-    assert TEMPLATES["weather"].refresh == 15 * 60 and menus.EMPTY_ROWS == 3 and weather.HOURS == 48
+    assert {v.key: v.refresh for v in VIEWS} == {"days": 900, "hours": 900, "wind": 900, "satellite": 600} and menus.EMPTY_ROWS == 3 and weather.HOURS == 48
     assert (satellite.FRESH_SECONDS, satellite.RETRY_SECONDS, satellite.SEEN) == (3 * 60, 60, 72)
     assert (satellite.EVERY.seconds, satellite.STEP.seconds, satellite.LAST_HOURS.seconds) == (600, 1800, 6 * 3600)
     assert satellite.MOST_FOLLOWED == 60 and ahead.EVERY == 30 and len(DISTANCES) == 5
-    assert TEMPLATES["satellite"].refresh == 600 and (DISTANCES[0], DISTANCES[-1]) == (125, 2000)
+    assert (DISTANCES[0], DISTANCES[-1]) == (125, 2000)
 
 
 def test_what_the_phones_say_is_explained():

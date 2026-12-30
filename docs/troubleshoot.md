@@ -38,7 +38,8 @@ PSM's own sentences are in the language of the phone. Here they are in English.
 | "The weather is not available now." | Open-Meteo is off; or it does not answer, and PSM has no forecast of the last 6 hours for this city | [The weather](#the-weather). The phone asks again by itself every 15 minutes |
 | "The satellite picture is not available now." | EUMETSAT is off; or it does not answer, and PSM has no picture of the last 6 hours for this city at this distance. Just after a restart, it may also be too early | [The satellite](#the-satellite). The phone asks again by itself every 10 minutes |
 | "This phone does not show pictures." | The model has no pictures. A service "Picture" has no text for it | Type one in **Text without Pictures** |
-| | A service "Satellite Picture" has nothing else to show | Do not choose it for this phone: "Weather" has a text for it |
+| | A service "Weather" has the page **Satellite Picture** alone | Tick another page for it: they have texts for these models |
+| The softkey of a page of the weather is not there | This page is not ticked on the page of the service; or it is the satellite, and the model has no pictures; or the phone shows the satellite, whose softkeys lead to the first page only | [The pages of the weather](use.md#the-pages-of-the-weather). The zoom of the satellite may be on the second page of the phone's softkeys |
 | An error of the phone's own, such as "Host not found" or "XML Error" | The phone does not reach the server, or something else answers there | The next lines |
 
 When it is an error of the phone's own:
@@ -88,7 +89,7 @@ same.
 | "EUMETSAT does not answer (...)" | The server does not reach it, or it is slow. In parentheses, the kind of error | Let the server reach `view.eumetsat.int`, port 443. To test: `curl -I https://view.eumetsat.int/` |
 | "EUMETSAT refuses the question: HTTP ..." | It is being repaired, or it does not have this picture yet | Wait: PSM asks again |
 | "EUMETSAT's answer is not ..." | Something else answered in its place, such as a proxy; or it has a fault | The same. If it stays, look at what `curl` receives from the server |
-| "The satellite does not see this city: ..." | [It is too far from it](use.md#the-satellite-picture) | There is no other satellite in PSM |
+| "The satellite does not see this city: ..." | [It is too far from it](use.md#the-satellite-picture) | Untick **Satellite Picture**: the other pages have the weather of every city |
 | The time on the picture is not the one of your clock | The satellite's pictures are published half an hour later. For a whole number of hours, it is the time zone | Set the time zone of the server in Voice Apps, **System > General Settings** |
 
 ## The pages do not open

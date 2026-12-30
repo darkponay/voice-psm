@@ -8,18 +8,19 @@
 
 <h3>{{ template.name }}</h3>
 <p>{{ template.about }}.
-{%- if template.key == "weather" %} The name of the city, the temperature now, the coldest and the warmest of the day, then the next three
-days. The first softkey goes on to the graph of the next 48 hours (the temperature, with the rain and the snow under it), then to
-the one of the wind, then back to the weather. The models without pictures receive a text, under the name of the service, and no graph. The page is asked for again every quarter of an hour while it is open. When Open-Meteo
-does not answer, the phones show the last forecast that PSM has, with its time, for six hours at most. PSM has none after a
-restart.</p>
-<p>When several places have the name of the city, <b>Choose another place with this name</b>, on the page of the service, shows them
-again.
-{%- elif template.key == "satellite" %} The satellite Meteosat makes a picture every ten minutes, and it is published about half an
-hour later: in true colors by day, in infrared above the lights of the cities at night. The city is in the middle.</p>
-<p>The first softkeys of the phone show the picture half an hour before or after, six hours back at most. <b>Zoom +</b> and
-<b>Zoom -</b> go closer to the city or further, from 125 to 2000 km. An old picture gives way to the last one after ten minutes.
-The models without pictures say that they do not show them.{% endif %}</p>
+{%- if template.key == "weather" %} <b>Pages on the Phones</b> says which pages the phones may open. The first one that is
+ticked opens first, and each of the others has its softkey, always at the same place; from the satellite picture, a softkey leads
+to the first page only. A page that is not ticked cannot be opened. Without <b>Satellite Picture</b>, nothing is asked of
+EUMETSAT.</p>
+<p>The page is asked for again by itself while it is open: every quarter of an hour, or every ten minutes for the satellite. When
+Open-Meteo does not answer, the phones show the last forecast that PSM has, with its time, for six hours at most. PSM has none
+after a restart. When several places have the name of the city, <b>Choose another place with this name</b>, on the page of the
+service, shows them again.</p>
+<p>The satellite Meteosat makes a picture every ten minutes, and it is published about half an hour later: in true colors by day, in
+infrared above the lights of the cities at night. The city is in the middle, and a scale gives the kilometers around it. Two
+softkeys show the picture half an hour before or after, six hours back at most. <b>Zoom +</b> and <b>Zoom -</b> go closer to the
+city or further, from 125 to 2000 km; on the models with four softkeys, they are behind the softkey that shows the next ones. An
+old picture gives way to the last one after ten minutes.{% endif %}</p>
 {{ kit.descriptions(fields) }}
 {%- endfor %}
 

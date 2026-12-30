@@ -2,16 +2,19 @@
 
 import asyncio
 import io
+import math
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from conftest import FakeEumetsat
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from voicepsm import pictures, satellite
 from voicepsm.models import COLOR, MODELS, of
 from voicepsm.satellite import Map, Satellite, Sky
+from voicepsm.templates import DISTANCES
 from voicepsm.weather import Place
 
 LYON = Place(1, "Lyon", "Auvergne-Rhône-Alpes", "France", 45.74846, 4.84671)
@@ -396,7 +399,8 @@ def sky(clouds=(120, 120, 120), lines=True, size=(596, 336)):
 
 def drawn(found, model, name="Lyon"):
     page = model.size
-    return Image.open(io.BytesIO(pictures.satellite(found, "13:10", name, (page[0] / 2, page[1] / 2), model, page))).convert("RGB")
+    return Image.open(io.BytesIO(pictures.satellite(found, "13:10", name, (page[0] / 2, page[1] / 2), (200, page[0] * 0.15), model,
+                                                    page))).convert("RGB")
 
 
 def test_a_picture_on_every_model():
@@ -409,6 +413,43 @@ def test_a_picture_on_every_model():
             assert max(abs(a - b) for a, b in zip(before, after, strict=True)) > 60, (model.names, clouds, before, after)
             assert model.look != COLOR or after[0] > after[2] + 80  # yellow
             assert min(whole.getpixel((model.size[0] // 2, model.size[1] // 2))) > 200  # the city
+
+
+def test_the_scale_of_a_map():
+    """A round number of kilometers, seen on every page at every distance, and as long as the ground says."""
+    for page in {size for model in MODELS if model.pictures for size in (model.size, model.wide) if size}:
+        for around in DISTANCES:
+            for latitude in (0.0, 45.7, -33.9, 64.1):
+                map = Map(latitude, 4.8, around, page)
+                length, points = map.scale
+                assert length in satellite.SCALES and page[0] * 0.075 <= points <= page[0] * 0.2, (page, around)
+                east = replace(LYON, latitude=latitude, longitude=4.8 + length / (111.32 * math.cos(math.radians(latitude))))
+                assert map.point(east)[0] - page[0] / 2 == pytest.approx(points, rel=0.01)
+    assert Map(45.7, 4.8, 500, (298, 168)).scale == (200, pytest.approx(33.6))
+
+
+def test_the_scale_is_drawn_on_every_model():
+    for model in (m for m in MODELS if m.pictures):
+        for clouds in ((230, 230, 230), (20, 20, 25)):  # by day, by night
+            image = drawn(sky(clouds, lines=False), model).convert("L")
+            size = max(11, min(20, round(model.size[1] * 0.08)))
+            left, right = round(size * 0.5), round(size * 0.5 + model.size[0] * 0.15)
+            rows = [y for y in range(image.height - size * 2, image.height)
+                    if min(image.getpixel((x, y)) for x in range(left + 1, right)) > 200 and image.getpixel((left - 1, y)) < 100
+                    and min(image.getpixel((right + more, y)) for more in (1, 2)) < 100]
+            assert rows, (model.names, clouds)  # a white line of this length, with a dark edge at both ends
+
+
+def test_the_number_of_the_scale(monkeypatch):
+    """The kilometers of the map, in letters."""
+    written, text = [], ImageDraw.ImageDraw.text
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", lambda draw, at, words, *more, **how: (written.append(words),
+                                                                                           text(draw, at, words, *more, **how))[1])
+    pictures.satellite.cache_clear()  # another test may have drawn the same picture
+    for model in (m for m in MODELS if m.pictures):
+        written.clear()
+        drawn(sky(lines=False), model)
+        assert "200 km" in written, model.names
 
 
 def test_a_long_name_stays_on_the_picture():

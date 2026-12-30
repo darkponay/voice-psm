@@ -14,7 +14,7 @@ Page**.
 |---|---|
 | **System > Settings** | the weather and its units, the satellite, the language of the phones whose locale PSM does not have |
 | **Services > Menus** | the menus: their entries, the phones that may open them, their address |
-| **Services > Services** | what the menus open: the weather of a city, a satellite picture, a text, a picture |
+| **Services > Services** | what the menus open: the weather of a city with its satellite picture, a text, a picture |
 | **Device > Phones** | CUCM's phones, and what each one may open |
 | **Device > Phone Models** | what each model can show |
 | **Help > Contents**, **Help > This Page** | the online help, in a window of its own |
@@ -36,8 +36,7 @@ The pictures in these documents show made-up data, with simple icons in place of
 
    | Template | What the phone shows |
    |---|---|
-   | Weather | the weather of a city: now, today and the next three days. Then its [graphs](#the-graphs-of-the-weather) |
-   | Satellite Picture | the clouds around a city, now and in the last six hours: [how it works](#the-satellite-picture) |
+   | Weather | the weather of a city: now and the next three days, its graphs, the clouds around it: [its pages](#the-pages-of-the-weather) |
    | Text | a text, 4000 characters at most |
    | Picture | a PNG or JPEG picture; the phones without pictures show the text that you type for them |
 
@@ -53,25 +52,38 @@ PSM keeps the whole picture. One that is larger than 1600 x 1200 points is reduc
 it at its own size, all of it, on white. With **Whole Width of the Screen**, it also covers the names of the lines, on
 the models that can do it.
 
-## The graphs of the weather
+## The pages of the weather
 
-On the models with pictures, the first softkey of the weather opens the next page, and the last page leads back to the
-first one:
+A weather service has four pages. **Pages on the Phones**, on the page of the service, says which ones the phones may
+open:
 
-| Softkey | What it opens |
-|---|---|
-| **Graph** | the next 48 hours: the temperature, with the rain and the snow under it |
-| **Wind** | the next 48 hours: the wind and its gusts |
-| **Weather** | the weather again |
+| Tick | Softkey | What the phone shows |
+|---|---|---|
+| **Weather, Now and the Next Three Days** | **Weather** | the temperature now, the lowest and the highest of each day, the sky |
+| **Graph of the Temperature and the Rain** | **Graph** | the next 48 hours: the temperature, with the rain and the snow under it |
+| **Graph of the Wind** | **Wind** | the next 48 hours: the wind and its gusts |
+| **Satellite Picture** | **Sat. Map** | the clouds around the city: [how it works](#the-satellite-picture) |
 
-The nights are gray, and a day has its name where it begins. The hours are those of the city; the time at the bottom
-of the page, the one of the forecast, is in the time zone of Voice Apps.
+- The first page that is ticked opens first. Each of the others has its softkey, always at the same place. On a graph,
+  this place leads back to the first page.
+- The satellite picture needs its softkeys for the time and the zoom: one of them leads back to the first page, and
+  the graphs are opened from there.
+- A page that is not ticked has no softkey, and its address opens the first page. Without **Satellite Picture**, PSM
+  asks nothing of EUMETSAT; with this page alone, it asks Open-Meteo for no forecast.
+- The phones with two softkeys, such as the 7925, have the others under **Options**.
+- The models without pictures show texts: a line for each day, or a line for now, then one every three hours. Their
+  softkey is **Hours** in place of **Graph**. They have no satellite picture.
+
+On the graphs, the nights are gray, and a day has its name where it begins. The hours are those of the city; the time
+at the bottom of the page, the one of the forecast, is in the time zone of Voice Apps.
 
 ## The satellite picture
 
 The weather satellite Meteosat makes a picture every ten minutes, and it is published about half an hour later. By
 day, it shows the true colors. At night, it shows the clouds in infrared, above the lights of the cities. PSM puts the
-city in the middle, with its name, the borders and the time of the picture.
+city in the middle, with its name, the borders, the time of the picture and a scale in kilometers. The scale is right
+around the city: on a picture of a continent, the same line covers more ground toward the equator, and less toward the
+pole.
 
 **Distance around the City**, on the page of the service, says what the phones show first: 500 km is a country such
 as France. Then the softkeys of the phone change it:
@@ -80,11 +92,14 @@ as France. Then the softkeys of the phone change it:
 |---|---|
 | **Earlier**, **Later** | the picture half an hour before, or after; six hours back at most |
 | **Update** | in the place of **Later** on the last picture: is there a newer one? |
+| **Weather** | back to the first page of the service, whose name it has: **Graph** or **Wind**, when the weather is not ticked. **Exit**, when the satellite picture is the only page |
 | **Zoom +**, **Zoom -** | closer to the city, or further: from 125 to 2000 km on each side |
+
+A model that shows four softkeys has the two last ones on its second page of softkeys.
 
 A picture that stays on the screen gives way to the last one after ten minutes. The satellite is above the
 equator, south of Ghana: it sees Europe but its far north, Africa, the Middle East, and a large part of South America.
-A city that it does not see is refused. The models without pictures say that they do not show them.
+For a city that it does not see, PSM asks you to untick **Satellite Picture**.
 
 ## Add a menu
 

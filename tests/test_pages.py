@@ -3,14 +3,26 @@
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import COLOR_TOUCH, CORDLESS, LARGE, LYON, ORIGIN, PARIS, PARIS_TEXAS, PHONES, SITE, image_file, upload
+from conftest import (
+    COLOR_TOUCH,
+    CORDLESS,
+    LARGE,
+    LYON,
+    ORIGIN,
+    PARIS,
+    PARIS_TEXAS,
+    PHONES,
+    SITE,
+    image_file,
+    place,
+    upload,
+    weather_service,
+)
 from voiceapps_client.reading import read
 
-from voicepsm.store import Entry, Menu, Service
+from voicepsm.store import Entry, Menu
+from voicepsm.templates import VIEWS
 from voicepsm.web.menus import in_order
-
-LYON_PLACE = {"id": LYON["id"], "name": "Lyon", "region": LYON["admin1"], "country": "France", "latitude": LYON["latitude"],
-              "longitude": LYON["longitude"]}
 
 PAGES = ("/ui/about", "/ui/settings", "/ui/menus", "/ui/menus/new", "/ui/services", "/ui/services/new", "/ui/phones",
          f"/ui/phones/{COLOR_TOUCH}", "/ui/models")
@@ -89,7 +101,7 @@ def test_a_city_that_several_places_have(browser, state, meteo):
     page = read(browser.get("/ui/services/new?template=weather")).press(browser, "Save", headers=ORIGIN, name="Weather", city="Paris")
     assert page.status == [("warning", "Several places have this name: choose one, then click Save.")]
     assert page.values["Place"] == "Paris, Île-de-France, France" and not state.store.catalog().services
-    assert page.press(browser, "Save", headers=ORIGIN, place="4717560").status_code == 303
+    assert page.press(browser, "Save", headers=ORIGIN, place="4717560", satellite="0").status_code == 303
     service = next(iter(state.store.catalog().services.values()))
     assert service.fields["place"]["region"] == "Texas"
     page = read(browser.get(f"/ui/services/{service.id}"))
@@ -103,23 +115,47 @@ def test_a_city_that_several_places_have(browser, state, meteo):
     assert state.store.catalog().services[service.id].fields["place"]["name"] == "Lyon"
 
 
-def test_a_satellite_picture(browser, state, meteo):
-    page = read(browser.get("/ui/services/new?template=satellite"))
+def test_the_pages_of_the_weather(browser, state, meteo):
+    page = read(browser.get("/ui/services/new?template=weather"))
+    assert list(page.groups) == ["Service Information", "Weather Settings", "Pages on the Phones", "Satellite Picture Settings"]
+    ticks = {view.field.label: view.key for view in VIEWS}
+    assert all(page.values[label] == "Yes" for label in ticks) and page.values["Whole Width of the Screen"] == "No"
     assert page.values["Distance around the City"].startswith("500 km")
-    page = page.press(browser, "Save", headers=ORIGIN, name="Clouds", city="Paris")
-    service = {"name": "Clouds", "city": "Paris", "around": "1000"}
-    # The satellite does not see Texas... but it does see the other Paris.
-    meteo.places["paris"][1:] = [{**PARIS_TEXAS, "longitude": -95.6}]
-    answer = page.press(browser, "Save", headers=ORIGIN, **service, place=str(PARIS_TEXAS["id"]))
-    assert answer.status_code == 400 and "does not see this city" in answer.problems["city"] and not state.store.catalog().services
-    page = answer.press(browser, "Save", headers=ORIGIN, **service, place=str(PARIS["id"]))
+    # None at all is refused.
+    none = {"name": "Weather", "city": "Lyon", **dict.fromkeys(ticks.values(), "0")}
+    answer = page.press(browser, "Save", headers=ORIGIN, **none)
+    assert answer.status_code == 400 and answer.problems == {"days": "Choose at least one page of the phones."}
+    assert not state.store.catalog().services
+    assert answer.press(browser, "Save", headers=ORIGIN, **{**none, "wind": "1", "around": "1000"}).status_code == 303
     (saved,) = state.store.catalog().services.values()
-    assert saved.fields["around"] == "1000" and saved.fields["place"]["region"] == "Île-de-France" and saved.fields["wide"] is False
-    page = read(browser.get(f"/ui/services/{saved.id}"))
-    assert page.values["Place"].startswith("Paris, Île-de-France") and page.values["Distance around the City"].startswith("1000 km")
-    # Off: nothing is asked, the page says so.
+    assert {view.key: saved.fields[view.key] for view in VIEWS} == {"days": False, "hours": False, "wind": True, "satellite": False}
+    assert saved.fields["around"] == "1000" and saved.fields["wide"] is False
+    # Off: the page says so, for the pages that are ticked only.
     read(browser.get("/ui/settings")).press(browser, "Save", headers=ORIGIN, satellite_on="0")
-    assert not state.satellite.on and "EUMETSAT is off" in str(read(browser.get(f"/ui/services/{saved.id}")).status)
+    page = read(browser.get(f"/ui/services/{saved.id}"))
+    assert not state.satellite.on and [page.values[label] for label in ticks] == ["No", "No", "Yes", "No"] and "is off" not in str(page.status)
+    page.press(browser, "Save", headers=ORIGIN, satellite="1")
+    assert "EUMETSAT is off" in str(read(browser.get(f"/ui/services/{saved.id}")).status)
+    read(browser.get("/ui/settings")).press(browser, "Save", headers=ORIGIN, satellite_on="1", weather_on="0")
+    page = read(browser.get(f"/ui/services/{saved.id}"))
+    assert "Open-Meteo is off" in str(page.status) and "EUMETSAT" not in str(page.status)
+    page.press(browser, "Save", headers=ORIGIN, wind="0")
+    assert "is off" not in str(read(browser.get(f"/ui/services/{saved.id}")).status)
+
+
+def test_a_city_that_the_satellite_does_not_see(browser, state, meteo):
+    page = read(browser.get("/ui/services/new?template=weather")).press(browser, "Save", headers=ORIGIN, name="Weather", city="Paris")
+    texas = {"name": "Weather", "city": "Paris", "place": str(PARIS_TEXAS["id"])}
+    answer = page.press(browser, "Save", headers=ORIGIN, **texas)
+    assert answer.status_code == 400 and set(answer.problems) == {"satellite"} and not state.store.catalog().services
+    assert "does not see this city" in answer.problems["satellite"] and answer.values["Place"].startswith("Paris, Texas")
+    # Without this page, or for the other Paris.
+    assert answer.press(browser, "Save", headers=ORIGIN, satellite="0").status_code == 303
+    (saved,) = state.store.catalog().services.values()
+    assert saved.fields["place"]["region"] == "Texas" and saved.fields["satellite"] is False
+    page = read(browser.get(f"/ui/services/{saved.id}?places=1"))
+    assert page.press(browser, "Save", headers=ORIGIN, place=str(PARIS["id"]), satellite="1").status_code == 303
+    assert state.store.catalog().services[saved.id].fields["satellite"] is True
 
 
 def test_a_city_that_cannot_be_looked_up(browser, state, meteo):
@@ -216,7 +252,7 @@ def test_what_a_page_that_comes_back_says_of_the_file_and_of_the_phones(browser,
     assert upload(browser, answer, image_file((300, 200)), order_1="1").status_code == 303
     assert state.store.catalog().phones_of(f"menu:{id}") == [COLOR_TOUCH] and state.store.catalog().menus[id].picture
     # A service: a name that is taken, then a city that several places have.
-    weather = state.store.save_service(Service(name="Weather", template="weather", fields={"city": "Lyon", "place": LYON_PLACE}), "bjones")
+    weather = state.store.save_service(weather_service("Weather"), "bjones")
     state.store.allow(f"service:{weather}", [COLOR_TOUCH, LARGE])
     page = read(browser.get(f"/ui/services/{weather}"))
     answer = page.press(browser, "Save", headers=ORIGIN, name="One", remove_phone=LARGE)
@@ -233,7 +269,7 @@ def test_another_place_with_the_same_name(browser, state, meteo):
     assert f"/services/{id}?places=1" in browser.get(f"/ui/services/{id}").text
     page = read(browser.get(f"/ui/services/{id}?places=1"))
     assert page.status == [("info", "Choose a place, then click Save.")] and page.values["Place"] == "Paris, Île-de-France, France"
-    page.press(browser, "Save", headers=ORIGIN, place="4717560")
+    page.press(browser, "Save", headers=ORIGIN, place="4717560", satellite="0")
     assert state.store.catalog().services[id].fields["place"]["region"] == "Texas"
     assert read(browser.get(f"/ui/services/{id}?places=1")).values["Place"] == "Paris, Texas, United States"
     read(browser.get(f"/ui/services/{id}")).press(browser, "Save", headers=ORIGIN, city="Lyon")
@@ -246,28 +282,27 @@ def test_another_place_with_the_same_name(browser, state, meteo):
 
 
 def test_a_place_that_open_meteo_no_longer_gives(browser, state, meteo):
-    fields = {"city": "Paris", "place": {**LYON_PLACE, "id": 6955, "name": "Paris", "region": "Kentucky", "country": "United States"}}
-    id = state.store.save_service(Service(name="Weather", template="weather", fields=fields), "bjones")
+    kentucky = place({**PARIS_TEXAS, "id": 6955, "admin1": "Kentucky"})
+    id = state.store.save_service(weather_service("Weather", "days", city=kentucky), "bjones")
 
-    def place():
+    def region():
         return state.store.catalog().services[id].fields["place"]["region"]
 
     # It is first in the list, and stays when nothing else is chosen.
     page = read(browser.get(f"/ui/services/{id}?places=1"))
     assert page.values["Place"] == "Paris, Kentucky, United States"
-    assert page.press(browser, "Save", headers=ORIGIN, about="Of the office").status_code == 303 and place() == "Kentucky"
+    assert page.press(browser, "Save", headers=ORIGIN, about="Of the office").status_code == 303 and region() == "Kentucky"
     # The only other one is shown too.
     state.weather._places.clear()
     meteo.places["paris"] = meteo.places["paris"][:1]
     page = read(browser.get(f"/ui/services/{id}?places=1"))
     assert ("info", "Choose a place, then click Save.") in page.status
-    assert page.press(browser, "Save", headers=ORIGIN, place="2988507").status_code == 303 and place() == "Île-de-France"
+    assert page.press(browser, "Save", headers=ORIGIN, place="2988507").status_code == 303 and region() == "Île-de-France"
 
 
 def test_the_place_of_another_city_does_not_stay(browser, state, meteo):
     add_service(browser, "Taken")
-    fields = {"city": "Paris", "place": {**LYON_PLACE, "id": 4717560, "name": "Paris", "region": "Texas", "country": "United States"}}
-    id = state.store.save_service(Service(name="Weather", template="weather", fields=fields), "bjones")
+    id = state.store.save_service(weather_service("Weather", "days", city=PARIS_TEXAS), "bjones")
     page = read(browser.get(f"/ui/services/{id}?places=1")).press(browser, "Save", headers=ORIGIN, name="Taken", city="Lyon")
     assert page.status_code == 409 and page.values["Place"].startswith("Lyon, ")
 

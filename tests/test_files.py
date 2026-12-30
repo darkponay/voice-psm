@@ -14,6 +14,7 @@ from voicepsm import cli
 from voicepsm.config import ConfigError, load
 from voicepsm.server import DEFAULTS
 from voicepsm.store import MIGRATIONS, Entry, Menu, NameTaken, NewPicture, Service, Store, StoreError
+from voicepsm.templates import TEMPLATES
 from voicepsm.web import settings
 from voicepsm.web.views import NAME, NOTICE
 
@@ -58,6 +59,37 @@ def test_the_database_says_its_version_and_refuses_a_newer_one(tmp_path):
         db.execute(f"PRAGMA user_version = {len(MIGRATIONS) + 1}")
     with pytest.raises(StoreError, match="newer version"):
         Store(path)
+
+
+def test_the_satellite_becomes_a_page_of_the_weather(tmp_path):
+    """The database of the version 0.2.0, with a service of each kind."""
+    path = tmp_path / "test.db"
+    texas = {"id": 2, "name": "Paris", "region": "Texas", "country": "United States", "latitude": 33.66094, "longitude": -95.55551}
+    lyon = {"id": 1, "name": "Lyon", "region": "", "country": "France", "latitude": 45.74846, "longitude": 4.84671}
+    old = (("weather", {"city": "Lyon", "place": lyon}), ("satellite", {"city": "Lyon", "place": lyon, "around": "1000", "wide": True}),
+           ("weather", {"city": "Paris", "place": texas}), ("text", {"text": "Hello"}))
+    with closing(sqlite3.connect(path)) as db:
+        for statement in MIGRATIONS[0]:
+            db.execute(statement)
+        for number, (template, fields) in enumerate(old, start=1):
+            db.execute("INSERT INTO service (id, name, about, template, fields, set_at, set_by) VALUES (?, ?, 'About', ?, ?, '2026', 'bjones')",
+                       (number, f"Service {number}", template, json.dumps(fields)))
+            db.execute("INSERT INTO allowed (phone, service) VALUES ('SEP00005E005301', ?)", (number,))
+        db.execute("PRAGMA user_version = 1")
+        db.commit()
+    catalog = Store(path).catalog()
+    every = {"days": True, "hours": True, "wind": True, "satellite": True}
+    alone = {"days": False, "hours": False, "wind": False, "satellite": True}
+    first = {"around": "500", "wide": False}
+    assert {number: (service.template, service.fields) for number, service in catalog.services.items()} == {
+        1: ("weather", {**old[0][1], **every, **first}), 2: ("weather", {**old[1][1], **alone}),
+        3: ("weather", {**old[2][1], **every, **first, "satellite": False}), 4: old[3]}  # the satellite does not see Texas
+    assert {(s.about, s.set_at, s.set_by) for s in catalog.services.values()} == {("About", "2026", "bjones")}
+    assert catalog.opened_by("SEP00005E005301") == {f"service:{number}" for number in range(1, 5)}
+    for service in catalog.services.values():  # each one has the fields of its page, and nothing else
+        template = TEMPLATES[service.template]
+        assert set(service.fields) == {f.key for f in template.fields} | ({"place"} if template.city else set())
+    assert Store(path).catalog() == catalog
 
 
 def test_what_a_phone_may_open(tmp_path):

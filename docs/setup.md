@@ -33,7 +33,7 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
    `https://github.com/darkponay/voice-psm`
 
 3. The page says what it found. Click **Install**, and wait for "Installation Status" to say "Installation successful:
-   Phone Services Manager 0.2.0 is installed and running." (with the version you install). You may leave the page
+   Phone Services Manager 0.3.0 is installed and running." (with the version you install). You may leave the page
    meanwhile: the installation goes on.
 
 It takes a minute or two. Apache restarts at the end: every application of the server is unreachable for a few
@@ -70,7 +70,8 @@ The pages have the same steps in their help: **Help > Contents**, then "PSM Admi
 ## Check that it works
 
 1. On the phone, press the Services key, then choose the menu. The menu shows its entries.
-2. Choose the weather. The phone shows it for your city, and **Exit** goes back to the menu.
+2. Choose the weather. The phone shows it for your city, its softkeys open the graphs and the satellite picture, and
+   **Exit** goes back to the menu.
 3. On the server, as root:
 
    ```bash

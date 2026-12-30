@@ -102,8 +102,8 @@ def _graph(hours: Sequence[Hour], words: GraphWords, model: Model, page: Size, s
     def at(*values: float) -> list[float]:
         return [v * FINE for v in values]
 
-    font = _fitting(words.place, top * 0.95, width * 0.95, bold=True, least=11)
-    texts.append(((width / 2, top * 0.6), _cut(words.place, font, width * 0.95), font, INK, "mm", 0))
+    font = _fitting(words.place, top * 0.85, width * 0.95, bold=True, least=11)  # its "y" stays above the names of the lines
+    texts.append(((width / 2, top * 0.5), _cut(words.place, font, width * 0.95), font, INK, "mm", 0))
     y = top + 0.0
     for strip, numbers, names in zip(strips, scales, labels, strict=True):
         _names(drawing, texts, strip, left, y + line / 2, small, size)

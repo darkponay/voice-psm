@@ -11,8 +11,9 @@ A menu and a service have a number that is never given again: a phone may keep a
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -23,9 +24,23 @@ from voicepsm import numbers
 
 Zone = tuple[int, int, int, int]  # left, top, right, bottom, in points of the picture
 
-# One entry for each version of the tables: its SQL statements. To change the tables, add an entry at the end, and never
-# edit one that was published: PRAGMA user_version is the number of entries that a database has had.
-MIGRATIONS = [
+
+def _one_weather(db: sqlite3.Connection) -> None:
+    """The template "satellite" is a page of the template "weather", which has all of its pages: the satellite too, where it sees
+    the city (less than 72 degrees from the point under it). A service that was the satellite's has this page alone."""
+    for id, template, text in db.execute("SELECT id, template, fields FROM service "
+                                         "WHERE template IN ('weather', 'satellite')").fetchall():
+        fields, weather = json.loads(text), template == "weather"
+        place = fields["place"]
+        seen = math.cos(math.radians(place["latitude"])) * math.cos(math.radians(place["longitude"])) > math.cos(math.radians(72))
+        fields |= {"days": weather, "hours": weather, "wind": weather, "satellite": seen or not weather}
+        db.execute("UPDATE service SET template = 'weather', fields = ? WHERE id = ?",
+                   (json.dumps({"around": "500", "wide": False, **fields}), id))
+
+
+# One entry for each version of the tables: its SQL statements, or functions. To change the tables, add an entry at the end, and
+# never edit one that was published: PRAGMA user_version is the number of entries that a database has had.
+MIGRATIONS: list[list[str | Callable[[sqlite3.Connection], None]]] = [
     [
         """CREATE TABLE picture (
             id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,6 +93,7 @@ MIGRATIONS = [
         "CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL)",  # JSON; not there: the default
         "CREATE TABLE kept (key TEXT PRIMARY KEY, value TEXT NOT NULL)",  # the last copy of what Voice Apps gives
     ],
+    [_one_weather],
 ]
 
 
@@ -199,7 +215,10 @@ class Store:
                 raise StoreError(f"{path} was made by a newer version of PSM")
             for statements in MIGRATIONS[version:]:
                 for statement in statements:
-                    db.execute(statement)
+                    if callable(statement):
+                        statement(db)
+                    else:
+                        db.execute(statement)
             db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
             db.execute("COMMIT")
 

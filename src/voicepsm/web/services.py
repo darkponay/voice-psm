@@ -31,7 +31,7 @@ from voiceapps_client.pages import SAVE, Button, add_new, delete, list_buttons
 from voicepsm import satellite
 from voicepsm.phone.xml import LONGEST_TITLE
 from voicepsm.store import Catalog, NameTaken, NewPicture, Service
-from voicepsm.templates import TEMPLATES, Template
+from voicepsm.templates import TEMPLATES, VIEWS, Template
 from voicepsm.weather import Place, WeatherError
 from voicepsm.web.common import FORM_SIZE, PICTURE, SERVICE, WHOLE, Text, path_of
 
@@ -46,16 +46,18 @@ TEMPLATE = Field("template", "Template", "choice", tuple((t.key, f"{t.name}: {t.
 COLUMNS = (Column("name", "Name"), Column("about", "Description", sort=False), Column("template", "Template"),
            Column("menus", "Menus", sort=False), Column("phones", "Phones"))
 
-FIRST_VALUES = {"around": "500"}  # of the fields of a new service that are not empty
+FIRST_VALUES = {"around": "500", **{view.key: True for view in VIEWS}}  # of the fields of a new service that are not empty
 
 SEVERAL = "Several places have this name: choose one, then click Save."
 OTHERS = "Choose a place, then click Save."
 NO_OTHER = "No other place has this name."
 NO_CITY = "No place has this name. Try the name alone, without its region or its country."
 OFF = "Open-Meteo is off: turn it on in System > Settings to look up a city."
-OFF_NOW = {"weather": "Open-Meteo is off in System > Settings: the phones say that the weather is not available.",
-           "satellite": "EUMETSAT is off in System > Settings: the phones say that the picture is not available."}
-NOT_SEEN = "The satellite does not see this city: it is above the equator, south of Ghana, and this city is too far from there."
+WEATHER_OFF = "Open-Meteo is off in System > Settings: the phones say that the weather is not available."
+SATELLITE_OFF = "EUMETSAT is off in System > Settings: the phones say that the satellite picture is not available."
+NO_PAGE = "Choose at least one page of the phones."
+NOT_SEEN = ("The satellite does not see this city: it is above the equator, south of Ghana, and this city is too far from there. "
+            "Untick Satellite Picture.")
 
 
 def place_field(places: Iterable[Place]) -> Field:
@@ -112,10 +114,12 @@ class ServicePages:
         info.append(Fact("Template", template.name))
         if service.id:
             info.append(Fact("Modified", self._change(service)))
-        rows: list[Any] = self._picture_rows(catalog, service, picture_error, required=True, sent=sent) if template.picture else []
-        for field in template.fields:
-            row = Text if field.kind == "pem" else Row
-            rows.append(row(field, shown[field.key], errors.get(field.key, "")))
+        frames: list[tuple[str, list[Any]]] = [(name, [
+            (Text if field.kind == "pem" else Row)(field, shown[field.key], errors.get(field.key, "")) for field in fields])
+            for name, fields in template.groups]
+        rows = frames[0][1]
+        if template.picture:
+            rows[:0] = self._picture_rows(catalog, service, picture_error, required=True, sent=sent)
         places = list(places)
         if places:
             known = str(service.fields["place"]["id"]) if service.fields.get("place") and typed is None else ""
@@ -123,15 +127,18 @@ class ServicePages:
         elif template.city and service.fields.get("place") and typed is None:
             rows.append(Fact("Place", Place.load(service.fields["place"]).words, more=(
                 Cell("Choose another place with this name", to=f"{path_of(service.ref)}?places=1"),) if service.id else ""))
-        groups: list[Group] = [Group("Service Information", info), Group(f"{template.name} Settings", rows)]
+        groups: list[Group] = [Group("Service Information", info), *(Group(name, rows) for name, rows in frames)]
         messages = list(messages)
         if errors or picture_error:
             wrong = {**errors, **({PICTURE.key: picture_error} if picture_error else {})}
             wanted = [*FIELDS, PICTURE, *template.fields, place_field(places)]
             messages.append(("error", forms.refused(wrong, wanted, new=not service.id)))
-        on = {"weather": self.state.weather.options.on, "satellite": self.state.satellite.on}
-        if not on.get(template.key, True) and typed is None:
-            messages.append(("warning", OFF_NOW[template.key]))
+        if typed is None and template.key == "weather":
+            ticked = {view.key for view in VIEWS if shown[view.key] == "1"}
+            if ticked - {"satellite"} and not self.state.weather.options.on:
+                messages.append(("warning", WEATHER_OFF))
+            if "satellite" in ticked and not self.state.satellite.on:
+                messages.append(("warning", SATELLITE_OFF))
         common: dict[str, Any] = {"title": SERVICE.title, "topic": "services", "related": SERVICE.back, "upload": template.picture}
         if not service.id:
             return self.page("record.html", session, status, new=True, buttons=[SAVE], save=f"{SERVICE.path}/new", groups=groups,
@@ -240,8 +247,10 @@ class ServicePages:
         if template.city and "city" in typed.values:
             place, places = await self._place(form, saved, typed)
             values["place"] = place.dump() if place else None
-            if template.key == "satellite" and place and not satellite.sees(place):
-                typed.errors["city"] = texts.not_valid("City", NOT_SEEN)
+            if values["satellite"] and place and not satellite.sees(place):
+                typed.errors["satellite"] = NOT_SEEN
+        if template.key == "weather" and not any(values[view.key] for view in VIEWS):
+            typed.errors[VIEWS[0].key] = NO_PAGE
         catalog = self.state.store.catalog()  # from here to the write, nothing else runs
         if saved.id:
             now = catalog.services.get(saved.id)

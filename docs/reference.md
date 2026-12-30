@@ -94,7 +94,7 @@ They are at `http://svc.example.net/psm/phone/`, and each one has the name of th
 | Address | What it gives |
 |---|---|
 | `menu/1` | a menu. With `&list=1`, as a list, whatever its kind |
-| `service/1` | a service. For the weather, `&view=hours` gives the graph of the temperature and of the rain, `&view=wind` the one of the wind. For the satellite, `&at=202612301130` gives the picture of this time, in UTC, and `&around=250` this distance in kilometers |
+| `service/1` | a service; for the weather, the first of its pages. `&view=` gives another one: `days`, `hours`, `wind` or `satellite`; the first one again, if the service does not have it. For the satellite, `&at=202612301130` gives the picture of this time, in UTC, and `&around=250` this distance in kilometers |
 | `picture/menu/1`, `picture/service/1` | the picture of a menu or of a service, for the phone's model |
 | `icon/lamp` | an icon of the menus: the same for all, without a check |
 
@@ -115,13 +115,18 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | A list | the list | the same |
 | A list with icons | the icons, with 32 entries at most; else the list | the icons too when the model has them; else the list |
 | A menu on a picture | the picture to touch, or the picture with numbers and the softkey **List** | the list |
-| The weather | a drawing, with the name of the city, and two graphs of the next 48 hours | a text: a line for now and today, then one for each of the next three days. No graph |
-| The satellite | the picture, with the borders, the city and the time | "This phone does not show pictures." |
+| The weather | a drawing, with the name of the city | a text: a line for now and today, then one for each of the next three days |
+| Its two graphs | the next 48 hours, drawn | a text: a line for now, then one every three hours, with the temperature and the rain until the next line; or with the wind and its gusts. When it rains at 3 °C (37 °F) or less, the text says "Rain, snow": Open-Meteo gives both as water |
+| The satellite | the picture, with the borders, the city, the time and a scale | no softkey for it. "This phone does not show pictures." when the service has no other page |
 | A text | the text | the same |
 | A picture | the picture | the text typed for them |
 
-- The weather is asked for again every 15 minutes while it is on the screen, and the satellite every 10 minutes. So is
-  a page that says "not available now".
+- The weather and its graphs are asked for again every 15 minutes while they are on the screen, and the satellite every
+  10 minutes. So is a page that says "not available now".
+- The softkeys of the weather and of its graphs: 1, 2 and 4 open the other pages, in the order of the page of the
+  service, and 3 is "Exit"; without another page, "Exit" is 1. On the satellite, 1 and 2 go back and forth in time, 3
+  opens the first page, or is "Exit" when there is no other page, 4 and 5 are the zoom. A model that shows fewer of
+  them puts the last ones behind a softkey of its own.
 - A phone keeps a menu, and "Exit" comes back to it. It does not keep the services: "Exit" leaves them.
 
 ### Limits
@@ -140,7 +145,7 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | What | When |
 |---|---|
 | The places that have a name | when a service is saved with another city, or when the other places with this name are asked for |
-| The forecast of a place, with the values of its graphs | every 30 minutes, day and night, when a phone may open a weather service with this city: one question for all the phones. The phones get the last one, and do not wait |
+| The forecast of a place, with the values of its graphs | every 30 minutes, day and night, when a phone may open the weather of this city or one of its graphs: one question for all the phones. The phones get the last one, and do not wait |
 | Open-Meteo does not answer | the last forecast stays, with its time, for 6 hours. It is asked again after 2 minutes. The forecasts are in memory only: PSM asks for them again after a restart |
 
 Open-Meteo receives the name of the city, then its position, rounded to two decimals (about a kilometer), and the
@@ -151,7 +156,7 @@ with [its own limits](https://open-meteo.com/en/terms). With a key, PSM asks `cu
 
 | What | When |
 |---|---|
-| The time of the last picture | every 3 minutes, day and night, when a phone may open a satellite service |
+| The time of the last picture | every 3 minutes, day and night, when a phone that shows pictures may open the page **Satellite Picture** of a service |
 | A picture | as soon as PSM knows that it is there, once for all the phones with the same size of page. The phones get those that PSM has, and do not wait |
 | The borders | once for each map |
 | After a restart, or for a new service | within half a minute, the last pictures first, then those of the last six hours: about 20 seconds for one service |
@@ -159,13 +164,13 @@ with [its own limits](https://open-meteo.com/en/terms). With a key, PSM asks `cu
 
 The pictures are those of Meteosat Third Generation, in the composition that EUMETSAT names GeoColour: one every 10
 minutes. A phone goes back by half hours, to 6 hours before. The time on the picture is in the time zone of Voice
-Apps. A city is refused when it is more than 72 degrees away from the point under the satellite, 0° N 0° E: further,
-the ground is seen from the side.
+Apps. The page **Satellite Picture** is refused for a city that is more than 72 degrees away from the point under the
+satellite, 0° N 0° E: further, the ground is seen from the side.
 
-A map is a city, a distance and a size of page: a service makes five of them for each size of page of the phones that
-may open it. For five maps on a Cisco 7975, that is 720 pictures a day, about 25 MB, and 3 to 4 MB of memory; on a
-Cisco 8845, two or three times more. PSM fetches 60 maps ahead at most, those that the phones show first before the
-others. It asks for the others when a phone shows them: this phone waits, for a second or so.
+A map is a city, a distance and a size of page: a service with the satellite makes five of them for each size of page
+of the phones that may open it. For five maps on a Cisco 7975, that is 720 pictures a day, about 25 MB, and 3 to 4 MB
+of memory; on a Cisco 8845, two or three times more. PSM fetches 60 maps ahead at most, those that the phones show
+first before the others. It asks for the others when a phone shows them: this phone waits, for a second or so.
 
 EUMETSAT receives the limits of a map, whose middle is the city, rounded to one decimal (about ten kilometers), and
 the address of this server: nothing of the phones or of their users. It asks for no key and no account. Its licence is
