@@ -33,7 +33,7 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
    `https://github.com/darkponay/voice-psm`
 
 3. The page says what it found. Click **Install**, and wait for "Installation Status" to say "Installation successful:
-   Phone Services Manager 0.3.0 is installed and running." (with the version you install). You may leave the page
+   Phone Services Manager 0.3.1 is installed and running." (with the version you install). You may leave the page
    meanwhile: the installation goes on.
 
 It takes a minute or two. Apache restarts at the end: every application of the server is unreachable for a few

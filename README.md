@@ -80,6 +80,6 @@ Font License 1.1).
 
 ## Status
 
-> PSM 0.3.0. It was written from Cisco's guides for developers, and tested with phones played by the tests. Of the
-> real phones, only a Cisco 7975 has opened a menu, the weather, its graphs and the satellite pictures: read [what was
-> not tested](docs/develop.md#not-tested) before you count on it.
+> PSM 0.3.1. It was written from Cisco's guides for developers, and tested with phones played by the tests. Of the
+> real phones, only a Cisco 7975 and a 7925 have opened the weather, its graphs and the satellite pictures: read [what
+> was not tested](docs/develop.md#not-tested) before you count on it.

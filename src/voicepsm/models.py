@@ -3,6 +3,8 @@
 The values are those of Cisco's guides for developers, none is from memory:
 - the guide 9.1(1), tables 3-1 and 3-2, for the 6900, 7900, 8900 and 9900;
 - the current "Cisco Unified IP Phone Services Application Development Notes" for the 7800, 8800 and 9821.
+One value is not theirs: the guides give icons to the 7921, 7925 and 7926. A real 7925 often gets lost when it fetches the icons
+of a menu: it opens nothing more for half a minute, then says "Connection failed". It receives the list.
 A size is the one of a service's page, not of the whole screen.
 
 A menu on a picture is chosen with a finger only: the guide gives it touch areas, and no keys. `touch` is for the models
@@ -29,7 +31,7 @@ class Model:
     menus: bool = True  # menus and texts
     pictures: bool = False  # PNG files (CiscoIPPhoneImageFile)
     touch: bool = False  # a menu on a picture (CiscoIPPhoneGraphicFileMenu), with a finger
-    icons: bool = False  # a menu with PNG icons (CiscoIPPhoneIconFileMenu)
+    icons: bool = False  # a menu with PNG icons (CiscoIPPhoneIconFileMenu): the phone fetches each one
     size: Size | None = None
     wide: Size | None = None  # with WindowMode="Wide": over the names of the lines
     look: str = ""  # COLOR, GRAYS, BLACK_AND_WHITE; "": the guides do not say
@@ -54,7 +56,7 @@ MODELS = (
     Model(("7811", "7821", "7841", "7861"), icons=True, look=BLACK_AND_WHITE),
     Model(("7832",), icons=True, look=GRAYS),
     Model(("7905", "7906", "7911", "7912", "7931"), look=GRAYS, latin=True),
-    Model(("7921", "7925", "7926"), pictures=True, icons=True, size=(176, 140), look=COLOR, bits=16, latin=True),
+    Model(("7921", "7925", "7926"), pictures=True, size=(176, 140), look=COLOR, bits=16, latin=True),
     Model(("7937",), size=(255, 128), look=GRAYS, bits=2, latin=True),
     Model(("7940", "7960"), size=(133, 65), look=GRAYS, bits=2, latin=True),
     Model(("7941", "7942", "7961", "7962"), pictures=True, icons=True, size=(298, 144), wide=(320, 144), look=GRAYS, bits=4,

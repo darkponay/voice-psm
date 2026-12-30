@@ -84,6 +84,15 @@ def test_a_menu_with_icons_and_its_plain_form(phone, house):
     assert link == f"http://testserver/ui/phone/{house['weather']}?name={COLOR_TOUCH}"
 
 
+def test_a_cordless_phone_never_fetches_two_files_for_a_page(phone, house):
+    """A real 7925 often gets lost with the icons of a menu, and then opens nothing more for half a minute: it has the list."""
+    root = page(phone(CORDLESS).open(house["house"]))
+    assert root.tag == "CiscoIPPhoneMenu" and names(root) == ["Weather", "Note & more", "Rooms"]
+    for ref in house.values():
+        root = page(phone(CORDLESS).open(ref))
+        assert len(root.findall("URL") + root.findall("IconItem")) <= 1, ref
+
+
 def test_every_link_of_a_menu_opens_on_every_phone(phone, house):
     for name in EVERY_PHONE:
         asks, seen, todo = phone(name), set(), [house["house"]]

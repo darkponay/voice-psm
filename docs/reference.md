@@ -55,7 +55,7 @@ What PSM sends to each model, from Cisco's guides for developers. An empty cell:
 | 7811, 7821, 7841, 7861 | Yes | Yes | No | No, the list | | Black and white |
 | 7832 | Yes | Yes | No | No, the list | | Grays |
 | 7905, 7906, 7911, 7912, 7931 | Yes | No | No | No, the list | | Grays |
-| 7921, 7925, 7926 | Yes | Yes | Yes | Numbers, then the list | 176 x 140 | Color, 16 bits |
+| 7921, 7925, 7926 | Yes | No | Yes | Numbers, then the list | 176 x 140 | Color, 16 bits |
 | 7937 | Yes | No | No | No, the list | 255 x 128 | Grays, 2 bits |
 | 7940, 7960 | Yes | No | No | No, the list | 133 x 65 | Grays, 2 bits |
 | 7941, 7942, 7961, 7962 | Yes | Yes | Yes | Numbers, then the list | 298 x 144, wide 320 x 144 | Grays, 4 bits |
@@ -74,6 +74,9 @@ What PSM sends to each model, from Cisco's guides for developers. An empty cell:
 
 - **A model that is not in the table** receives menus and texts, which almost all of them accept. PSM reads the model
   in CUCM: the number of "Cisco 7925G-EX" is 7925.
+- **The icons of the 7921, 7925 and 7926**: Cisco's guides give them icons, PSM sends them the list. A real 7925 often
+  gets lost when it fetches the icons of a menu: it opens nothing more for half a minute, then says "Connection
+  failed".
 - **Size of a Page**: in points, the part of the screen that a service has. "Wide": with **Whole Width of the
   Screen**.
 - **The colors**: a picture is reduced to what the model shows, as Cisco's guide asks: a 7942 receives 16 grays, a
@@ -113,7 +116,7 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | Kind of page | Models with pictures | The others |
 |---|---|---|
 | A list | the list | the same |
-| A list with icons | the icons, with 32 entries at most; else the list | the icons too when the model has them; else the list |
+| A list with icons | the icons, with 32 entries at most; else the list. The 7921, 7925 and 7926: the list | the icons too when the model has them; else the list |
 | A menu on a picture | the picture to touch, or the picture with numbers and the softkey **List** | the list |
 | The weather | a drawing, with the name of the city | a text: a line for now and today, then one for each of the next three days |
 | Its two graphs | the next 48 hours, drawn | a text: a line for now, then one every three hours, with the temperature and the rain until the next line; or with the wind and its gusts. When it rains at 3 °C (37 °F) or less, the text says "Rain, snow": Open-Meteo gives both as water |

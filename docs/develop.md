@@ -92,7 +92,9 @@ To try a version that is not published, on a server with Voice Apps, as root, fr
 
 PSM was written from Cisco's documents, and tested with phones played by the tests. On a real Cisco 7975 in French,
 these work: a menu with icons, a line opened with Select or with its number, the weather, its graphs, the satellite
-pictures with five softkeys, their size and their colors, and the way back with "Exit". To check with real phones:
+pictures with five softkeys, their size and their colors, and the way back with "Exit". On a real Cisco 7925 in French,
+the weather, its graphs and the satellite work; it often gets lost with the icons of a menu, and receives the list. To
+check with real phones:
 
 - **Each other model**: the size of its page, the icons, how fast a picture comes.
 - **A menu on a picture**: the touch on a 7970, 7971, 7975 and IP Communicator; the numbers and the softkey **List**
