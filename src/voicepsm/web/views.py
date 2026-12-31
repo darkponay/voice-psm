@@ -3,7 +3,7 @@
     GET /ui/about            the page after the login
     System > Settings        web/settings.py
     Services > Menus         web/menus.py
-    Services > Services      web/services.py
+    Services > Services      web/services.py, and web/cucm.py for the service in CUCM
     Device > Phones          web/phones.py
     Device > Phone Models    web/phones.py
 
@@ -37,6 +37,7 @@ from voicepsm.server import APP
 from voicepsm.templates import TEMPLATES
 from voicepsm.web import menus, phones, services, settings
 from voicepsm.web.common import MENU, PICTURE, SERVICE, Shared
+from voicepsm.web.cucm import CucmPages
 from voicepsm.web.menus import MenuPages
 from voicepsm.web.phones import PhonePages
 from voicepsm.web.services import ServicePages
@@ -67,7 +68,7 @@ def system() -> str:
         return f"{platform.system()} {platform.release()}"
 
 
-class Views(MenuPages, ServicePages, PhonePages, SettingsPages, Shared, PageKit, CommonPages):
+class Views(MenuPages, ServicePages, CucmPages, PhonePages, SettingsPages, Shared, PageKit, CommonPages):
     help = Help("PSM Administration Online Help", (  # each topic is a template: templates/help/<id>.html
         Section("PSM Administration Overview", (Topic("overview", "PSM Administration Overview"),)),
         Section("System Menu", (Topic("settings", "Settings"),)),
@@ -84,7 +85,7 @@ class Views(MenuPages, ServicePages, PhonePages, SettingsPages, Shared, PageKit,
     def routes(self) -> list[Route]:
         # shared_routes() first: "/menus/delete" is not a menu.
         return [*self.common_routes(), *self.page_routes(), Route("/ui/about", self.about), *self.shared_routes(),
-                *self.menu_routes(), *self.service_routes(), *self.phone_routes(), *self.settings_routes()]
+                *self.menu_routes(), *self.service_routes(), *self.cucm_routes(), *self.phone_routes(), *self.settings_routes()]
 
     def menus(self, session: Session) -> list[Menu]:
         """The menus. PageKit adds Help at the end."""
@@ -117,7 +118,7 @@ class Views(MenuPages, ServicePages, PhonePages, SettingsPages, Shared, PageKit,
             f"Installation: {system()}, Python {platform.python_version()}, server {socket.gethostname()}",
             f"Menus: {len(catalog.menus) or 'none yet'}",
             f"Services: {len(catalog.services) or 'none yet'}",
-            f"Phones: {n} in CUCM, {len(catalog.allowed)} with a menu or a service" if self.state.phones.ready
+            f"Phones: {n} in CUCM, {len(self.state.served(catalog))} with a menu or a service" if self.state.phones.ready
             else "Phones: CUCM's list was not read yet",
         ]
         return self.page("voiceapps/about.html", session, topic="overview", about=[

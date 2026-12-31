@@ -1,7 +1,7 @@
 # Work on PSM
 
 PSM is a Python application (3.11 or later): Starlette and Jinja2 for the pages, Pillow for the pictures, httpx for
-the weather and the satellite, SQLite for the data. To create an application of your own: [Create an
+CUCM's AXL, the weather and the satellite, SQLite for the data. To create an application of your own: [Create an
 application](https://github.com/darkponay/voice-apps/blob/main/docs/developers/README.md).
 
 ## Run the tests
@@ -17,8 +17,8 @@ python3 -m venv .venv
 
 On Windows, the same with `.venv\Scripts\` in place of `.venv/bin/`.
 
-- No test needs a network, a CUCM or a phone: `tests/conftest.py` plays the phones, Open-Meteo and EUMETSAT, and
-  `voiceapps_client.testing` plays Voice Apps.
+- No test needs a network, a CUCM or a phone: `tests/conftest.py` plays the phones, CUCM's AXL, Open-Meteo and EUMETSAT,
+  and `voiceapps_client.testing` plays Voice Apps.
 - `python tests/show_pages.py` shows the pages in the browser of your own computer, with made-up menus. Its first
   lines say how to see what a phone receives.
 - `tests/test_docs_layout.py` checks the sections and the links of these documents. It is the same file in every
@@ -33,8 +33,10 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | File in `src/voicepsm/` | What it does |
 |---|---|
 | `cli.py`, `config.py` | the commands; `config.toml` |
-| `server.py` | the service: the settings, CUCM's phones, `/health` |
-| `store.py` | the database, and what a phone may open (`Catalog.opened_by`) |
+| `server.py` | the service: the settings, CUCM's phones, what a phone may open (`State.opened_by`), `/health` |
+| `store.py` | the database, and what was chosen for a phone (`Catalog.opened_by`) |
+| `cucm/services.py` | CUCM's phone services that open a service of PSM, the phones subscribed to them, the three writes |
+| `cucm/axl.py` | the requests to CUCM's AXL, and the pause after a refused password (`Guard`) |
 | `numbers.py` | the numbers of the menus and of the services in the addresses |
 | `models.py` | what each phone model can show |
 | `templates.py` | the templates of the services, their fields, and the pages of the weather (`VIEWS`) |
@@ -48,6 +50,7 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `phone/texts.py` | PSM's own words on the phones, in four languages |
 | `web/views.py` | the application's name, menus and table of contents of the online help, and the About page |
 | `web/menus.py`, `web/services.py`, `web/phones.py`, `web/settings.py` | the pages of each menu |
+| `web/cucm.py` | "CUCM Service" on the page of a service: its buttons and their questions |
 | `web/common.py`, `web/templates/record.html` | what the pages of the menus, of the services and of the phones share: a table of fields, a file, the phones, the deletions |
 | `web/templates/help/` | the online help, one template per topic |
 
@@ -66,7 +69,11 @@ Rules to keep:
 - **Nothing of the phones goes to Open-Meteo or to EUMETSAT**, nor to another service.
 - **A phone does not wait for a service outside**: `ahead.py` has it asked before, for the services that a phone may
   open, and for no other one.
-- **Ask Voice Apps for the phones, never CUCM.** It reads them once for every application.
+- **Ask Voice Apps for the phones, never CUCM.** It reads them once for every application. Only `cucm/services.py` asks
+  CUCM, for what Voice Apps does not give: the phone services and their subscriptions.
+- **A write in CUCM has its question before**, and goes through `Cucm._write`: CUCM is read just before and just after,
+  and the write is sent once. Without an answer, it may be done: PSM says so, and never sends it again by itself.
+- **Every request to CUCM goes through `Axl._send`**, which holds the pause after a refused password.
 - **The database**: add a step at the end of `MIGRATIONS`, in `store.py`. Never change a step that was published.
 - **A new template** is an entry of `TEMPLATES`, a branch in `PhoneViews.page`, and lines in
   [Use](use.md#add-a-service) and in [Reference](reference.md#what-a-phone-receives).
@@ -90,12 +97,15 @@ To try a version that is not published, on a server with Voice Apps, as root, fr
 
 ## Not tested
 
-PSM was written from Cisco's documents, and tested with phones played by the tests. On a real Cisco 7975 in French,
-these work: a menu with icons, a line opened with Select or with its number, the weather, its graphs, the satellite
-pictures with five softkeys, their size and their colors, and the way back with "Exit". On a real Cisco 7925 in French,
-the weather, its graphs and the satellite work; it often gets lost with the icons of a menu, and receives the list. To
-check with real phones:
+PSM was written from Cisco's documents, and tested with phones and a CUCM played by the tests. On a real Cisco 7975 in
+French, these work: a menu with icons, a line opened with Select or with its number, the weather, its graphs, the
+satellite pictures with five softkeys, their size and their colors, and the way back with "Exit". On a real Cisco 7925
+in French, the weather, its graphs and the satellite work; it often gets lost with the icons of a menu, and receives
+the list. To check with real phones:
 
+- **CUCM**: the reading of the phone services and of their subscriptions, **Publish to CUCM**, **Update in CUCM** and
+  **Delete from CUCM**, on a real CUCM; a phone that opens a service just after its subscription; a user logged in with
+  Extension Mobility.
 - **Each other model**: the size of its page, the icons, how fast a picture comes.
 - **A menu on a picture**: the touch on a 7970, 7971, 7975 and IP Communicator; the numbers and the softkey **List**
   on the others.

@@ -1,5 +1,5 @@
 """What the pages of the menus and those of the services share: the list's deletions, the question before one, a copy, the phones
-that may open the record, its address.
+that may open the record, the address of a menu.
 
     POST /ui/<menus|services>/delete          Delete Selected: the question, then the deletion
     GET, POST /ui/<...>/<id>/delete           the question, then the deletion
@@ -28,7 +28,8 @@ from voiceapps_client.pages import Button, cancel, list_buttons
 from voiceapps_client.phones import Phone
 
 from voicepsm import models, pictures
-from voicepsm.phone.views import PREFIX, zones_of
+from voicepsm.cucm.services import PREFIX, Subscriber
+from voicepsm.phone.views import zones_of
 from voicepsm.store import Catalog, Menu, NewPicture, Picture, Service
 
 log = logging.getLogger(__name__)
@@ -39,6 +40,8 @@ FORM_SIZE = pictures.LARGEST_FILE + 512 * 1024
 MOST_PHONES = 100  # of a record's page
 NO_LIST = "The list of CUCM's phones was not read yet. Voice Apps gives it: see Help > Contents, Troubleshooting."
 NOT_IN_CUCM = "Not in CUCM"
+ON_EVERY_PHONE = "all (Enterprise Subscription)"
+HOW_TO_ALLOW = "Subscribe the phones in CUCM. Add Phones is for a phone that opens this service without a subscription."
 
 WHOLE = "whole"  # the last field of a page that has a table (record.html): without it, the form was sent before the page was all there
 FILE_NOT_KEPT = "The file was not kept: choose it again."
@@ -120,6 +123,15 @@ class Table(Group):
     button: Button | None = None  # under it
 
 
+def words_of(subscriber: Subscriber) -> str:
+    return f"{subscriber.about or subscriber.device}{' (device profile)' if subscriber.profile else ''}"
+
+
+def shortened(names: Sequence[str]) -> str:
+    more = len(names) - MOST_PHONES
+    return ", ".join(names[:MOST_PHONES]) + (f", and {more} more" if more > 0 else "")
+
+
 class Shared:
     """(a part of Views)"""
 
@@ -162,15 +174,21 @@ class Shared:
         """What goes with these records, said under the question."""
         refs = set(refs)
         menus = sum(any(e.opens in refs for e in m.entries) for m in catalog.menus.values() if m.ref not in refs)
-        phones = sum(bool(chosen & refs) for chosen in catalog.allowed.values())
+        phones = len({name for ref in refs for name in self._who_opens(catalog, ref)[0]})
         out = []
         if menus:
             out.append(("warning", texts.plural("The entry of {n} menu that opens it is deleted too.",
                                                 "The entries of {n} menus that open it are deleted too.", menus).format(n=menus)))
-        if phones:
+        if any(self._on_every_phone(ref) for ref in refs):
+            out.append(("warning", "Every phone opens it: the keys and the CUCM services that have its address stay."))
+        elif phones:
             out.append(("warning", texts.plural("{n} phone opens it: the key or the CUCM service that has its address stays.",
                                                 "{n} phones open it: the keys and the CUCM services that have its address stay.",
                                                 phones).format(n=phones)))
+        for ref in sorted(ref for ref in refs if ref.startswith("service:")):
+            for service in self.state.cucm.reading.of(int(ref.partition(":")[2])):
+                out.append(("warning", f"The service “{service.name}” stays in CUCM, and the phones that open it say that it was deleted: "
+                                       "click Delete from CUCM on its page first."))
         return out
 
     async def _delete_selected(self, kind: Kind, request: Request) -> Response:
@@ -208,8 +226,12 @@ class Shared:
         facts = [Fact("Name", record.name)]
         if used := catalog.used_by(record.ref):
             facts.append(Fact("Used by the Menus", ", ".join(m.name for m in used)))
-        if phones := catalog.phones_of(record.ref):
-            facts.append(Fact("Phones", ", ".join(self._phone_words(name) for name in phones[:MOST_PHONES])))
+        phones, subscribed = self._who_opens(catalog, record.ref)
+        if self._on_every_phone(record.ref):
+            facts.append(Fact("Phones", ON_EVERY_PHONE))
+        elif phones:
+            facts.append(Fact("Phones", shortened([words_of(subscribed[name]) if name in subscribed else self._phone_words(name)
+                                                   for name in phones])))
         return self.question(session, title=kind.title, question=texts.delete_one(kind.name), button=DELETE,
                              path=f"{kind.path}/{id}/delete", back=f"{kind.path}/{id}", topic=kind.topic, related=kind.back,
                              legend=f"{kind.name} Information", facts=facts, messages=self._lost(catalog, [record.ref]))
@@ -237,24 +259,46 @@ class Shared:
         phone = self.state.phones.get(name)
         return (phone.description or phone.name) if phone else name
 
+    def _who_opens(self, catalog: Catalog, ref: str) -> tuple[list[str], dict[str, Subscriber]]:
+        """(the phones that open a record by itself, those that are subscribed to it in CUCM first; these ones). The names are in upper
+        case. A device profile of Extension Mobility is there as a phone."""
+        kind, _colon, number = ref.partition(":")
+        reading = self.state.cucm.reading
+        subscribed = {s.device.upper(): s for s in reading.subscribed(int(number))} if kind == SERVICE.key else {}
+        return [*subscribed, *(name for name in catalog.phones_of(ref) if name not in subscribed)], subscribed
+
+    def _on_every_phone(self, ref: str) -> bool:
+        kind, _colon, number = ref.partition(":")
+        return kind == SERVICE.key and self.state.cucm.reading.everywhere(int(number))
+
     def _phones_group(self, catalog: Catalog, record: Menu | Service, ticked: Iterable[str] = ()) -> Table:
-        """The phones of a record, on its page: Save takes away those that are ticked."""
-        ticked = set(ticked)
-        kind, names = kind_of(record.ref), catalog.phones_of(record.ref)
+        """The phones of a record, on its page: Save takes away those that are ticked. The subscriptions are CUCM's: they have no check
+        box."""
+        ticked, kind, service = set(ticked), kind_of(record.ref), isinstance(record, Service)
+        chosen, (names, subscribed) = set(catalog.phones_of(record.ref)), self._who_opens(catalog, record.ref)
+        kept = set(sorted(names, key=lambda name: name not in chosen)[:MOST_PHONES])  # those that have a check box, before the others
         cells = []
-        for name in names[:MOST_PHONES]:
-            phone = self.state.phones.get(name)
-            about, model, shows = ((phone.description, phone.model, models.of(phone.model).shows) if phone else
-                                   (NOT_IN_CUCM if self.state.phones.ready else "", "", ""))
-            cells.append([Cell(phone.name if phone else name, to=f"/phones/{phone.name}" if phone else ""), about, model, shows,
-                          Tick("remove-phone", name, f"Remove {name}", name in ticked)])
-        more = len(names) - MOST_PHONES
-        return Table("Phones", columns=("Device Name", "Description", "Device Type", "What This Model Shows", "Remove"), cells=cells,
-                     empty="No phone may open it yet, except from a menu that opens it.",
-                     text=[f"And {more} more: see Device > Phones."] if more > 0 else (),
+        for name in (name for name in names if name in kept):
+            phone, subscriber = self.state.phones.get(name), subscribed.get(name)
+            device, about, model = ((phone.name, phone.description, phone.model) if phone else
+                                    (subscriber.device, subscriber.about, subscriber.model) if subscriber else
+                                    (name, NOT_IN_CUCM if self.state.phones.ready else "", ""))
+            row = [Cell(device, to=f"/phones/{device}" if phone else ""), about,
+                   f"{model} (device profile)" if subscriber and subscriber.profile else model, models.of(model).shows if model else ""]
+            if service:
+                row.append(", ".join([*(["CUCM subscription"] if subscriber else []), *(["PSM"] if name in chosen else [])]))
+            cells.append([*row, Tick("remove-phone", name, f"Remove {device}", name in ticked) if name in chosen else ""])
+        away = [name for name in names if name not in kept]
+        others = "Device > Phones" + (", and CUCM for the device profiles" if any(
+            name in subscribed and subscribed[name].profile for name in away) else "")
+        return Table("Phones", cells=cells, columns=("Device Name", "Description", "Device Type", "What This Model Shows",
+                                                     *(["Allowed By"] if service else []), "Remove"),
+                     empty="Every phone may open it: see Phones, above." if self._on_every_phone(record.ref) else
+                     "No phone may open it yet, except from a menu that opens it.",
+                     text=[*([f"And {len(away)} more: see {others}."] if away else []), *([HOW_TO_ALLOW] if service else [])],
                      button=Button("Add Phones", to=f"{kind.path}/{record.id}/phones"))
 
-    def _address_group(self, record: Menu | Service) -> Group:
+    def _address_group(self, record: Menu) -> Group:
         return Group("Address", [Fact("For a Key or a CUCM Service", self._phone_address(record.ref), fixed=True)])
 
     def _phone_address(self, ref: str) -> str:

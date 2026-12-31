@@ -1,6 +1,6 @@
 # Set up PSM
 
-In this order: install it, add a service, add a menu, choose a phone, then give the phone the address of the menu.
+In this order: install it, add a service, publish it to CUCM, then subscribe a phone to it.
 
 The examples use `svc.example.net` for the server. Put your own name in its place.
 
@@ -9,11 +9,12 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
 - Voice Apps is installed on the server and set up:
   https://github.com/darkponay/voice-apps, version 1.4.1 or later (its
   [Set up](https://github.com/darkponay/voice-apps/blob/main/docs/setup.md)).
-- Voice Apps' account in CUCM has the three roles that PSM needs to know where the phones are: "Standard AXL API
-  Access", "Standard CCM Admin Users" and "Standard SERVICEABILITY Read Only". "SOAP - Real-Time Service APIs" runs on
-  the publisher. Both are in [Voice Apps' CUCM
-  setup](https://github.com/darkponay/voice-apps/blob/main/docs/setup.md#cucm-setup). Without them, no phone gets its
-  menus.
+- Voice Apps' account in CUCM has three roles: "Standard AXL API Access", "Standard CCM Admin Users" and "Standard
+  SERVICEABILITY Read Only". They say where the phones are, and the first one lets PSM read the phone services and
+  write its own. "Standard AXL Read Only API Access" is not enough in its place. "SOAP - Real-Time Service APIs" runs
+  on the publisher. How to do it: [Voice Apps' CUCM
+  setup](https://github.com/darkponay/voice-apps/blob/main/docs/setup.md#cucm-setup), with the roles of PDM. Without
+  it, no phone gets its services.
 - The server reaches the Internet over HTTPS: GitHub (this repository), `pypi.org` and `files.pythonhosted.org`
   (Python's libraries). For the cities of the weather and of the satellite, also `geocoding-api.open-meteo.com`. For
   the weather, `api.open-meteo.com`, or `customer-api.open-meteo.com` with an API Key of Open-Meteo. For the
@@ -21,8 +22,7 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
 - The phones reach the server on port 80, and find its name in the DNS.
 - The phones keep their own address up to this server. When a router or a proxy puts another one in its place, PSM
   refuses them.
-- In CUCM, an account that may add an IP Phone Service and subscribe a phone to it. PSM itself changes nothing in
-  CUCM.
+- In CUCM, an account of your own that may subscribe a phone to a service: PSM does not do it.
 
 ## Install
 
@@ -33,7 +33,7 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
    `https://github.com/darkponay/voice-psm`
 
 3. The page says what it found. Click **Install**, and wait for "Installation Status" to say "Installation successful:
-   Phone Services Manager 0.3.1 is installed and running." (with the version you install). You may leave the page
+   Phone Services Manager 0.4.0 is installed and running." (with the version you install). You may leave the page
    meanwhile: the installation goes on.
 
 It takes a minute or two. Apache restarts at the end: every application of the server is unreachable for a few
@@ -51,17 +51,15 @@ The same on the server's command line, as root: `voice-apps-install https://gith
 ## First setup
 
 1. Open `https://svc.example.net/`, choose "Phone Services Manager" in **Navigation**, and log in with your CUCM
-   account. The About page opens, with "Menus: none yet", and the number of CUCM's desk and
+   account. The About page opens, with "Services: none yet", and the number of CUCM's desk and
    cordless phones.
 2. Open **Services > Services**, click **Add New**, choose the template "Weather", then **Next**. Type a name, such as
    "Weather in Lyon", and the city, then **Save**. If several places have this name, the page shows them: choose one,
    then **Save** again.
-3. Open **Services > Menus** and click **Add New**. Type a name, such as "House". In the first row of the entries,
-   choose the service in **Opens**, and an icon if you want one. Click **Save**: the Status box says "Add successful".
-4. On the same page, click **Add Phones**, tick a phone near you, then **Add Selected**.
-5. Copy the address at the bottom of the page. It looks like
-   `http://svc.example.net/psm/phone/menu/1?name=#DEVICENAME#`.
-6. Give it to the phone: [Put a menu on a phone](use.md#put-a-menu-on-a-phone).
+3. At the bottom of the same page, click **Publish to CUCM**. PSM shows what it is about to create: click **Publish to
+   CUCM** again. The Status box says "Add successful".
+4. In Cisco Unified CM Administration, subscribe a phone near you to this service, then apply its configuration:
+   [Subscribe the phones](use.md#subscribe-the-phones).
 
 **System > Settings** has the units of the weather, and turns the weather and the satellite off.
 
@@ -69,10 +67,10 @@ The pages have the same steps in their help: **Help > Contents**, then "PSM Admi
 
 ## Check that it works
 
-1. On the phone, press the Services key, then choose the menu. The menu shows its entries.
-2. Choose the weather. The phone shows it for your city, its softkeys open the graphs and the satellite picture, and
-   **Exit** goes back to the menu.
-3. On the server, as root:
+1. On the phone, press the Services key, then choose the service. A phone that has no other service may open it at once.
+2. The phone shows the weather of your city, and its softkeys open the graphs and the satellite picture.
+3. On the page of the service, click **Refresh**: the phone is in the list, with "CUCM subscription" in **Allowed By**.
+4. On the server, as root:
 
    ```bash
    sudo -u voice-psm voice-psm check    # the settings file, the login and the database
@@ -89,7 +87,8 @@ The same as the installation, with the same link: **Software Upgrades > Install/
 found.
 
 - **What stays**: the menus, the services, their pictures, the phones chosen for them, the settings, and
-  `/etc/voice-psm/config.toml`. The addresses stay the same.
+  `/etc/voice-psm/config.toml`. The addresses stay the same. A phone chosen for a service may open it also without a
+  subscription in CUCM: **Remove**, on the page of the service, takes it away.
 - **What restarts**: PSM. The phones and the pages have no answer for a few seconds, and nobody is logged out. Apache
   restarts only when PSM's Apache files changed: every application of the server is then unreachable for a few
   seconds.
@@ -100,7 +99,10 @@ found.
 
 ## Uninstall
 
-In CUCM first, delete the IP Phone Services that have an address of PSM: else the phones show an error there.
+On PSM's pages first, click **Delete from CUCM** on the page of each service that is in CUCM: CUCM restarts at once the
+phones that are subscribed to it. Then, in CUCM, delete the other phone services that have an address of PSM, with
+`/psm/phone/` in it: those of the menus, and those of services that were deleted in PSM. Else the phones show an error
+there.
 
 Then on the server, as root. These commands remove only what is PSM's: first its service, then its Apache files and
 its place in the menu, then its files and its user.
@@ -114,7 +116,7 @@ rm -f /etc/voice-apps.d/voice-psm.toml /etc/voice-apps.d/voice-psm.toml.bak
 gpasswd -d www-data voice-psm                    # Apache no longer opens PSM's socket
 apache2ctl configtest && systemctl restart apache2
 voice-apps-update                                # "Navigation" no longer lists PSM
-cp -a /var/lib/voice-psm /root/voice-psm.saved   # only if the menus may be needed again
+cp -a /var/lib/voice-psm /root/voice-psm.saved   # only if the services may be needed again
 chown -R root:root /root/voice-psm.saved         # (its user's number may be given to another user)
 rm -f /etc/systemd/system/voice-psm.service
 rm -rf /etc/systemd/system/voice-psm.service.d   # your changes made with "systemctl edit voice-psm", if any
@@ -125,7 +127,8 @@ rm -rf /var/backups/voice-apps/voice-psm         # Voice Apps' copy of the previ
 userdel voice-psm                                # and its group, voice-psm (www-data left it above)
 ```
 
-- **The menus** go with `/var/lib/voice-psm`. Only root can read the copy in `/root`: it may hold Open-Meteo's key.
+- **The services and the menus** go with `/var/lib/voice-psm`. Only root can read the copy in `/root`: it holds the
+  password of Voice Apps' account in CUCM, and Open-Meteo's key if there is one.
 - If `database.path`, in `/etc/voice-psm/config.toml`, names another folder, copy or delete that database by hand.
 - **What is shared stays**: Voice Apps, its Apache sites, CUCM's images, the other applications and the Debian
   packages.

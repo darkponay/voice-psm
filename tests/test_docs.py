@@ -10,6 +10,7 @@ import voiceapps_client
 from voiceapps_client import forms
 
 from voicepsm import ahead, cli, satellite, weather
+from voicepsm.cucm import axl, services
 from voicepsm.models import MODELS
 from voicepsm.phone import texts, xml
 from voicepsm.server import DEFAULTS
@@ -68,6 +69,7 @@ def test_the_limits_are_the_ones_of_the_code():
     assert {v.key: v.refresh for v in VIEWS} == {"days": 900, "hours": 900, "wind": 900, "satellite": 600} and menus.EMPTY_ROWS == 3 and weather.HOURS == 48
     assert (satellite.FRESH_SECONDS, satellite.RETRY_SECONDS, satellite.SEEN) == (3 * 60, 60, 72)
     assert (satellite.EVERY.seconds, satellite.STEP.seconds, satellite.LAST_HOURS.seconds) == (600, 1800, 6 * 3600)
+    assert (services.EVERY, services.RETRY, services.AGAIN, services.PATIENCE, axl.PAUSE) == (15 * 60, 60, 10, 5, 35 * 60)
     assert satellite.MOST_FOLLOWED == 60 and ahead.EVERY == 30 and len(DISTANCES) == 5
     assert (DISTANCES[0], DISTANCES[-1]) == (125, 2000)
 
@@ -89,7 +91,13 @@ def test_the_messages_quoted_are_in_the_code():
     library = Path(voiceapps_client.__file__).parent
     code = "".join(path.read_text(encoding="utf-8") for folder in (ROOT / "src", ROOT / "deploy", library)
                    for path in folder.rglob("*.*") if path.suffix in (".py", ".sh", ".html"))
-    for text in ("it was not chosen for this phone", "is not the name of a phone", "which no longer exists", "Open-Meteo does not answer",
+    for text in ("it was not chosen for this phone", "and the phone is not subscribed to it in CUCM",
+                 "and PSM does not know whether the phone is subscribed to it in CUCM", "CUCM is not set up yet in Voice Apps Administration",
+                 "Voice Apps has not given PSM its account in CUCM yet", "CUCM refused the password of Voice Apps' account",
+                 "Voice Apps' account in CUCM has not the role “Standard AXL API Access”", "CUCM does not answer to AXL (HTTP 404)",
+                 "Nothing was written in CUCM.", "so PSM does not know whether it is done.", "was changed in CUCM since the page was shown",
+                 "The phones that are subscribed to it are no longer those of the question", "opens a service with this number on another server",
+                 "CUCM's phone services could not be read", "CUCM's phone services are read again", "is not the name of a phone", "which no longer exists", "Open-Meteo does not answer",
                  "Open-Meteo refuses the question", "EUMETSAT does not answer", "EUMETSAT refuses the question", "EUMETSAT answers again",
                  "The satellite does not see this city", "City could not be looked up.", "No place has this name.", "ip-mismatch", "shared-ip",
                  "not-registered", "unknown-device", "Open-Meteo answers again", "HTTPS only.", "Form refused (wrong origin).",
@@ -115,7 +123,8 @@ def test_what_is_in_bold_in_the_instructions_is_on_a_page():
               "Help > Contents", "Help > This Page", "Help > About"}
     cucms = {"Device > Device Settings > Phone Services", "Service Name", "Service URL", "Service Category", "Service Type", "Enable",
              "Subscribe/Unsubscribe Services", "Subscribe", "System > Installed Applications", "Under the phone's Services key",
-             "On a key of the phone", "System > General Settings"}
+             "On a key of the phone", "System > General Settings", "Service URL", "Apply Config", "Update Subscriptions",
+             "Voice Apps Administration"}
     for name in ("use.md", "troubleshoot.md"):
         text = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", (DOCS / name).read_text(encoding="utf-8"), flags=re.S))
         unknown = {b for b in re.findall(r"\*\*(.+?)\*\*", text) if b not in on_pages} - menus_ - cucms

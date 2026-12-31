@@ -16,14 +16,15 @@ from urllib.parse import parse_qs
 
 import httpx
 import uvicorn
-from conftest import ADDRESS, CORDLESS, LARGE, PARIS, PHONES, TEXT_ONLY, FakeEumetsat, FakeOpenMeteo, weather_service
+from conftest import ADDRESS, CORDLESS, LARGE, PARIS, PHONES, TEXT_ONLY, FakeCucm, FakeEumetsat, FakeOpenMeteo, weather_service
 from conftest import COLOR_TOUCH as TOUCH
 from PIL import Image, ImageDraw
-from voiceapps_client import COOKIE
+from voiceapps_client import COOKIE, testing
 from voiceapps_client.testing import FakeVoiceApps
 
 from voicepsm import pictures
 from voicepsm.config import Config
+from voicepsm.cucm.services import Cucm
 from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Entry, Menu, Service, Store
@@ -67,16 +68,23 @@ def fill(store: Store) -> None:
 def pages(folder: Path, site: str = f"http://127.0.0.1:{PORT}"):
     """The application, with what Apache and the login page add to each request: the header of HTTPS, the cookie, the address.
     As Apache does, /psm/phone/ is /phone/, and the rest of /psm/ is /ui/."""
-    fake = FakeVoiceApps("voice-psm", phones=True)
+    if not any(app["key"] == "voice-psm" for app in testing.APPS):  # the menu Navigation shows the application that is open
+        testing.APPS = ({"key": "voice-psm", "name": "Phone Services Manager", "url": "/psm/about"}, *testing.APPS)
+    fake = FakeVoiceApps("voice-psm", phones=True, password=True)
     for name, ip, model, protocol, locale, about in PHONES:
         fake.add_phone(name, ip, model=model, protocol=protocol, locale=locale, description=about, owner="bjones")
     cookie = fake.log_in(previous_login=(datetime.now(UTC).isoformat(), "192.0.2.10"))
     config = Config(folder / "config.toml", folder / "show.db", "", f"{site}/psm")
     store = Store(config.database)
     fill(store)
-    eumetsat = FakeEumetsat()
+    eumetsat, cucm = FakeEumetsat(), FakeCucm()
+    # The service of Lyon is in CUCM, with two phones subscribed to it; the one of Paris is not.
+    lyon = cucm.add("Weather in Lyon", f"{config.phone_base_url}/service/1?name=#DEVICENAME#")
+    cucm.subscribe(TOUCH, lyon)
+    cucm.subscribe(CORDLESS, lyon)
     state = State(config, store, fake.client(), Weather(httpx.MockTransport(FakeOpenMeteo())),
-                  Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now))
+                  Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now),
+                  Cucm(config.phone_base_url, httpx.MockTransport(cucm)))
     app = create_app(state, Views(state))
     added = [(b"x-voice-psm-https", b"1"), (b"cookie", f"{COOKIE}={cookie}".encode())]
 

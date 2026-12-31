@@ -11,49 +11,53 @@ A Cisco IP phone shows menus, texts and pictures that a web server gives it, in 
 in its own way: a 7975 has a color touch screen, a 7942 shows grays, a 7841 shows no picture. To write these pages by
 hand, for every model, is long work.
 
-With PSM, you describe a menu once on a web page. Each phone receives it in the richest form that its model can show.
+With PSM, you fill in a service once on a web page, such as the weather of a city, and put it in CUCM with a click. Each
+phone that you subscribe to it receives it in the richest form that its model can show.
 
 It is for the administrator of a Cisco Unified Communications Manager (CUCM), at the office or at home.
 
-![Menu Configuration: a menu with icons, its three entries, the phones that may open it and its address](docs/images/menu.png)
+![Service Configuration: the page of a service that is in CUCM, with the two phones subscribed to it](docs/images/service.png)
 
 ## What it does
 
-- **Menus**: a list, a list with icons, or a menu on a picture, such as the plan of a house whose rooms are touched.
 - **Services made from templates**: the weather of a city with its graphs and the clouds that a satellite sees around
   it, a text, a picture. The template is filled in once for each service: one for Lyon, another one for Paris, with the
   pages that you choose.
+- **From the page to the phones**: PSM creates the service in CUCM when you click the button. You subscribe the phones
+  there, as to any other service, and they may open it: nothing else is to be chosen.
+- **Menus**: a list, a list with icons, or a menu on a picture, such as the plan of a house whose rooms are touched.
 - **Every model receives what it can show**: the size of the picture, its colors, icons or none. A phone without
   pictures gets a menu as a list, and the weather as texts, every three hours too; it does not show the satellite.
 - **The phones' languages**: PSM's own texts are in English, French, German or Spanish, as CUCM says of each phone.
-- **Each phone opens only what was chosen for it**, and only from the address that CUCM shows for it.
-- **An address that never changes**, for an IP Phone Service of CUCM: the phone shows it under its Services key, or on
-  a key of its own.
+- **Each phone opens only what it is subscribed to in CUCM, or what was chosen for it in PSM**, and only from the
+  address that CUCM shows for it.
+- **An address that never changes**: the phone shows the service under its Services key, or on a key of its own.
 
 ![The same two things on two phones: the weather and the plan of a house, on a color touch screen and on a cordless
 phone](docs/images/on-the-phones.png)
 
 ## What it does not do
 
-- It never writes to CUCM: you add the IP Phone Service there yourself, with the address that the page gives.
+- It subscribes no phone: you do, in CUCM. PSM only writes its own services there, and only when you click a button.
 - It does not show on its pages what a phone will look like: open the menu on a phone to see it.
 - It has no users or roles of its own: CUCM decides who is an administrator, and every administrator has every right.
-- It does not protect a menu by a password: a person who holds the phone opens what the phone may open.
-- It encrypts nothing between the phones and this server: put no secret in a menu.
+- It does not protect a service by a password: a person who holds the phone opens what the phone may open.
+- It encrypts nothing between the phones and this server: put no secret in a service.
 
 ## How it works
 
 ```
 administrator's browser ── HTTPS ── Apache ── PSM ── Voice Apps (login, CUCM's phones) ── CUCM publisher
-                                      │        │
+                                      │        ├── AXL ── CUCM publisher (its phone services, their subscriptions)
         phones ── HTTP, port 80 ──────┘        └── HTTPS ── Open-Meteo (the weather), EUMETSAT (the satellite)
 ```
 
 A phone asks for a page with its own name. PSM looks at three things: is it a phone of CUCM, does the request come
-from the address that CUCM shows for it, and was this menu chosen for it. Then it writes the page for its model and
+from the address that CUCM shows for it, and is it subscribed to this service. Then it writes the page for its model and
 its language.
 
-PSM asks CUCM nothing itself: Voice Apps reads the phones once for all its applications.
+Voice Apps reads CUCM's phones once for all its applications. PSM reads the phone services and their subscriptions
+itself, every 15 minutes, and at once when a phone that it does not know as subscribed opens a service.
 
 The weather and the satellite pictures of the services that a phone may open are fetched ahead: the phone does not
 wait for the services outside.
@@ -65,7 +69,7 @@ server, and shares their login page and their menu.
 
 | You want to | Read |
 |---|---|
-| install it, make a first menu, upgrade it, remove it | [Set up](docs/setup.md) |
+| install it, put a first service on a phone, upgrade it, remove it | [Set up](docs/setup.md) |
 | work with its pages and its commands | [Use](docs/use.md) |
 | find what is wrong, and correct it | [Troubleshoot](docs/troubleshoot.md) |
 | look up a setting, a phone model, a file, what the installer does | [Reference](docs/reference.md) |
@@ -80,6 +84,6 @@ Font License 1.1).
 
 ## Status
 
-> PSM 0.3.1. It was written from Cisco's guides for developers, and tested with phones played by the tests. Of the
-> real phones, only a Cisco 7975 and a 7925 have opened the weather, its graphs and the satellite pictures: read [what
-> was not tested](docs/develop.md#not-tested) before you count on it.
+> PSM 0.4.0. It was written from Cisco's guides for developers, and tested with phones and a CUCM played by the tests.
+> Of the real phones, only a Cisco 7975 and a 7925 have opened the weather, its graphs and the satellite pictures. No
+> service was created in a real CUCM yet: read [what was not tested](docs/develop.md#not-tested) before you count on it.

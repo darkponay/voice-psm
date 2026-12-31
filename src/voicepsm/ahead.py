@@ -64,12 +64,12 @@ class Ahead:
         catalog = self.state.store.catalog()
         places: dict[Place, None] = {}
         shown: dict[tuple[Place, int, models.Size], None] = {}
-        for name in sorted(catalog.allowed):
+        for name in sorted(self.state.served(catalog)):
             phone = self.state.phones.get(name)
             if phone is None:  # no longer in CUCM
                 continue
             model = models.of(phone.model)
-            for ref in sorted(catalog.opened_by(name)):
+            for ref in sorted(self.state.opened_by(catalog, name)):
                 service = catalog.get(ref)
                 if not isinstance(service, Service):
                     continue

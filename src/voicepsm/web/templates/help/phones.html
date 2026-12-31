@@ -1,7 +1,7 @@
 <h2>Phones</h2>
 <p>Device > Phones lists CUCM's phones whose name begins with SEP: the desk phones and the cordless ones. A few models, such as the
 6901, show no service. Voice Apps reads the phones in CUCM, every quarter of an hour or so. PSM has no list of its own, and changes
-nothing there.</p>
+nothing of a phone in CUCM.</p>
 
 <h3>Phone Information</h3>
 <dl>
@@ -14,17 +14,19 @@ nothing there.</p>
 </dl>
 
 <h3>Menus and Services on This Phone</h3>
-<p>What the phone may open. A menu opens all that it leads to: its services need no check mark of their own.</p>
+<p>What the phone may open. A menu opens all that it leads to: its services need no check mark of their own. <b>Subscribed in
+CUCM</b> names the services that the phone has from CUCM: they need no check mark either.</p>
 
 <h3>Addresses for a Key or a CUCM Service</h3>
-<p>One for each menu and each service that is ticked and saved, for an IP Phone Service of CUCM. Leave <b>#DEVICENAME#</b> as it is:
-the phone writes its own name there.</p>
+<p>One for each menu and each service that is ticked and saved, for a phone service that you make in CUCM. For a service, its page
+does it: <b>Publish to CUCM</b>. Leave <b>#DEVICENAME#</b> as it is: the phone writes its own name there.</p>
 
 <h3>To add a menu in CUCM</h3>
+<p>PSM does not publish a menu, and does not read who is subscribed to it: choose the phone on the menu's page too.</p>
 <ol>
   <li>In Cisco Unified CM Administration, Device > Device Settings > Phone Services, <b>Add New</b>: a name, the address in <b>Service
     URL</b>, “XML Service” as Service Category, “Standard IP Phone Service” as Service Type, then <b>Enable</b>.</li>
   <li>On the phone's page, in Related Links, <b>Subscribe/Unsubscribe Services</b>, then Go: choose the service, then Next, Subscribe
-    and Save.</li>
+    and Save. Then click Apply Config.</li>
   <li>The phone shows it under its Services key. For a key of its own, add a Service URL button for this service.</li>
 </ol>

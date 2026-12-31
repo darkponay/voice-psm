@@ -3,12 +3,13 @@
 <table>
   <tr><th>The phone says</th><th>What to do</th></tr>
   <tr><td>Access denied</td>
-    <td>The menu was not chosen for this phone: see its page, Device > Phones. Or the request does not come from the IP address that CUCM
-      shows for it, as when two phones are behind the same address. The service's log says which:
+    <td>The phone is not subscribed to this service in CUCM, and nothing was chosen for it in PSM: see its page, Device > Phones. Or
+      the request does not come from the IP address that CUCM shows for it, as when two phones are behind the same address. The service's log says which:
       <code>journalctl -u voice-psm</code>.</td></tr>
   <tr><td>Not available now</td>
-    <td>CUCM or Voice Apps has not said yet where the phones are. It lasts a minute after a start. If it stays, run
-      <code>sudo -u voice-apps voice-apps phones</code> on the server: it says what is wrong.</td></tr>
+    <td>CUCM or Voice Apps has not said yet where the phones are, or what they are subscribed to. It lasts a minute after a start. If
+      it stays, run <code>sudo -u voice-apps voice-apps phones</code> on the server: it says what is wrong. For what
+      they are subscribed to, see Last Answer, in CUCM Service on the page of the service.</td></tr>
   <tr><td>Deleted</td>
     <td>The key or the service of CUCM still has the address of a menu or of a service that was deleted. Delete it too, or give it
       another address.</td></tr>
@@ -31,6 +32,15 @@
   <tr><td>The list of CUCM's phones was not read yet</td>
     <td>Voice Apps reads it for PSM. On the server, <code>sudo -u voice-apps voice-apps phones</code> reads it now, and says what is
       wrong.</td></tr>
+  <tr><td>Last Answer, in CUCM Service</td>
+    <td>Why PSM could not read CUCM. The phones that it knew as subscribed go on. When CUCM refused the password, correct it in Voice
+      Apps Administration: PSM tries the same one again only after 35 minutes, so that CUCM does not lock the account.</td></tr>
+  <tr><td>PSM does not know whether it is done</td>
+    <td>CUCM took what PSM wrote and did not answer. Wait a minute, click <b>Refresh</b> on the page of the service, and look at what
+      CUCM has before you try again.</td></tr>
+  <tr><td>Old Address</td>
+    <td>The subscription of these phones keeps the address that the service had before. On the page of the service in CUCM, click “Update
+      Subscriptions”: CUCM restarts the phones that are subscribed to it.</td></tr>
   <tr><td>Open-Meteo does not answer</td><td>This server must reach geocoding-api.open-meteo.com over HTTPS.</td></tr>
   <tr><td>This form was already sent, or its page is too old: nothing was done again. Check the page as it is now, then try
       again if needed.</td>

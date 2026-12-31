@@ -24,14 +24,43 @@ old picture gives way to the last one after ten minutes.{% endif %}</p>
 {{ kit.descriptions(fields) }}
 {%- endfor %}
 
-<h3>Phones</h3>
-<p>The phones that may open the service by itself, with its own address. A phone that has a menu opens every service of this menu:
-do not choose it here too. <b>Add Phones</b> adds some; tick <b>Remove</b>, then Save, to take some away.</p>
+<h3>CUCM Service</h3>
+<p>The IP Phone Service of CUCM that opens this service: the phones that are subscribed to it show it under their Services key, or on
+a Service URL button. PSM knows it by its address, also when you made it yourself in CUCM.</p>
+<dl>
+  <dt>Service URL</dt>
+  <dd>The address that the phones open. It never changes, even when the service has another name. <b>#DEVICENAME#</b> stays as it is:
+    each phone writes its own name there.</dd>
+  <dt>Publish to CUCM</dt>
+  <dd>Creates the service in CUCM, after a question that shows its name, its address and its type. No phone restarts.
+    <b>On All Phones</b> is CUCM's Enterprise Subscription: every phone has the service, without a subscription, and this choice cannot
+    change later.</dd>
+  <dt>Update in CUCM</dt>
+  <dd>Is there when the name or the address in CUCM is not PSM's, as after you change the name of the service. Each
+    subscription keeps its own copy. For a new name, change Service Name in the subscription of each phone in CUCM. For a new address,
+    click “Update Subscriptions” on the page of this service in CUCM, which restarts the phones that are subscribed to it.</dd>
+  <dt>Delete from CUCM</dt>
+  <dd>Deletes the service and its subscriptions from CUCM, which restarts the phones that were subscribed to it at once. The service
+    stays in PSM.</dd>
+  <dt>Refresh</dt>
+  <dd>Reads CUCM now. PSM does it by itself every quarter of an hour, and when a phone that it does not know as subscribed opens a
+    service.</dd>
+</dl>
 
-<h3>Address</h3>
-<p>For an IP Phone Service of CUCM, which the phone shows under its Services key or on a Service URL button. Leave
-<b>#DEVICENAME#</b> as it is: each phone writes its own name there. The address never changes, even when the service has another
-name.</p>
+<h3>To put the service on a phone</h3>
+<ol>
+  <li><b>Publish to CUCM</b>.</li>
+  <li>In Cisco Unified CM Administration, on the phone's page, in Related Links, <b>Subscribe/Unsubscribe Services</b>, then Go: choose
+    the service, then Next, Subscribe and Save. For Extension Mobility, do it on the device profile.</li>
+  <li>Click Apply Config.</li>
+</ol>
+
+<h3>Phones</h3>
+<p>The phones that may open the service by itself, those that are subscribed to it in CUCM first. <b>Allowed By</b> says why. A
+subscription is taken away in CUCM: the phone can still open the service until PSM reads CUCM again, within a quarter of an hour when
+CUCM answers. If Allowed By says PSM too, remove it here as well. <b>Add Phones</b> is for a phone that opens
+this service without a subscription; tick <b>Remove</b>, then Save, to take it away. A phone that has a menu opens every service of
+this menu: do not choose it here too.</p>
 
 <h3>Buttons</h3>
 <dl>
@@ -40,6 +69,6 @@ name.</p>
   <dt>Copy</dt>
   <dd>Opens a new service with the same values, except its name and its phones.</dd>
   <dt>Delete, Delete Selected</dt>
-  <dd>Ask first. The entries of the menus that open the service are deleted too. A key or a service of CUCM that has its address stays:
-    the phone then says that it was deleted.</dd>
+  <dd>Ask first. The entries of the menus that open the service are deleted too. The service of CUCM stays, and the phones then say that it
+    was deleted: click <b>Delete from CUCM</b> first.</dd>
 </dl>

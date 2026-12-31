@@ -1,12 +1,12 @@
 <h2>PSM Administration Overview</h2>
-<p>PSM (Phone Services Manager) makes the menus and the services that Cisco IP phones show, and gives them to the phones. You
-describe a menu once: each phone model receives it in the richest form that it can show.</p>
+<p>PSM (Phone Services Manager) makes the services and the menus that Cisco IP phones show, and gives them to the phones. You
+fill in a service once: each phone model receives it in the richest form that it can show.</p>
 
 <h3>Words</h3>
 <dl>
   <dt>Service</dt>
   <dd>What a phone shows: the weather of a city with the clouds around it, a text, a picture. A service is a template that is filled
-    in: “Weather in Lyon” and “Weather in Paris” come from the same one.</dd>
+    in: “Weather in Lyon” and “Weather in Paris” come from the same one. It is on the phones as an IP Phone Service of CUCM.</dd>
   <dt>Menu</dt>
   <dd>Entries that open services or other menus: a list, a list with icons, or a picture whose places are touched.</dd>
 </dl>
@@ -14,20 +14,19 @@ describe a menu once: each phone model receives it in the richest form that it c
 <h3>To begin</h3>
 <ol>
   <li>Services > <a href="{{ help_url }}/services">Services</a>: add a service, such as the weather of your city.</li>
-  <li>Services > <a href="{{ help_url }}/menus">Menus</a>: add a menu with an entry for it.</li>
-  <li>On the menu's page, <b>Add Phones</b>: choose the phones that may open it.</li>
-  <li>Copy the <b>address</b> at the bottom of the menu's page. Give it to an IP Phone Service of CUCM, and subscribe the
-    phone to this service.</li>
+  <li>On its page, <b>Publish to CUCM</b>: PSM creates the service there.</li>
+  <li>In CUCM, subscribe the phones to it, then Apply Config.</li>
 </ol>
-<p>PSM writes nothing in CUCM and restarts no phone. What you save is on the phones at once: they ask for a menu each time that
-they open it.</p>
+<p>What you save is on the phones at once: they ask for a service each time that they open it. PSM writes in CUCM only its own
+services, when you click a button and confirm.</p>
 
 <h3>Who may open what</h3>
 <p>PSM answers a phone when all three are true:</p>
 <ul>
   <li>the request says the name of a phone of CUCM;</li>
   <li>it comes from the IP address that CUCM shows for this phone;</li>
-  <li>the menu or the service was chosen for this phone, or a menu that was chosen for it leads there.</li>
+  <li>the phone is subscribed to the service in CUCM; or the menu or the service was chosen for this phone in PSM, or a menu that was
+    chosen for it leads there.</li>
 </ul>
 <p>An address that is copied gives nothing to another device. The phones ask over HTTP, without encryption: do not put a secret in
 a text or in a picture.</p>

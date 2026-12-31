@@ -1,7 +1,8 @@
 """The database: SQLite, /var/lib/voice-psm/voice-psm.db.
 
-It holds the menus, the services, their pictures, the phones that may open them, the settings, and the last copy of CUCM's
-phones. voice-apps-install copies it before each upgrade, and puts it back when the new version does not run. It knows
+It holds the menus, the services, their pictures, the phones that may open them, the settings, and the last copy of what
+Voice Apps and CUCM gave: the account in CUCM with its password, the phones, the phone services and their subscriptions.
+voice-apps-install copies it before each upgrade, and puts it back when the new version does not run. It knows
 whether the new version changed the tables by one number, PRAGMA user_version.
 
 A menu and a service have a number that is never given again: a phone may keep an old address for a long time. In the code,
@@ -182,7 +183,7 @@ class Catalog:
         return records.get(numbers.read(number))
 
     def opened_by(self, phone: str) -> set[str]:
-        """What a phone may open: what is chosen for it, and all that these menus lead to."""
+        """What is chosen for a phone in PSM, and all that these menus lead to. State.opened_by adds CUCM's subscriptions."""
         found: set[str] = set()
         waiting = list(self.allowed.get(phone.upper(), ()))
         while waiting:

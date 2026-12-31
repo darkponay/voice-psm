@@ -1,6 +1,6 @@
 # Use PSM
 
-The pages, what you do with them, then the commands of the server. The first menu is in [Set
+The pages, what you do with them, then the commands of the server. The first service is in [Set
 up](setup.md#first-setup).
 
 ## The pages
@@ -14,7 +14,7 @@ Page**.
 |---|---|
 | **System > Settings** | the weather and its units, the satellite, the language of the phones whose locale PSM does not have |
 | **Services > Menus** | the menus: their entries, the phones that may open them, their address |
-| **Services > Services** | what the menus open: the weather of a city with its satellite picture, a text, a picture |
+| **Services > Services** | what the phones show: the weather of a city with its satellite picture, a text, a picture; each one in CUCM, and its phones |
 | **Device > Phones** | CUCM's phones, and what each one may open |
 | **Device > Phone Models** | what each model can show |
 | **Help > Contents**, **Help > This Page** | the online help, in a window of its own |
@@ -22,8 +22,9 @@ Page**.
 
 The **Status** box, at the top of each page, says what the last action did and what is wrong.
 
-**Save** changes what the phones receive at once: they ask for a menu each time that they open it. Nothing is written
-in CUCM, and no phone restarts.
+**Save** changes what the phones receive at once: they ask for a service each time that they open it. It writes nothing
+in CUCM, and no phone restarts. Only the buttons of [CUCM Service](#publish-a-service-to-cucm) write there, and each one
+asks first.
 
 Every administrator manages every menu and every service. Each change is logged with the administrator's user ID.
 
@@ -40,9 +41,10 @@ The pictures in these documents show made-up data, with simple icons in place of
    | Text | a text, 4000 characters at most |
    | Picture | a PNG or JPEG picture; the phones without pictures show the text that you type for them |
 
-3. Type its **Name**: the menus use it when an entry has no text. The phones show it at the top of the screen too,
-   where a picture may cover it.
+3. Type its **Name**: CUCM has it too, and the phones show it in their list of services. They show it at the top of the
+   screen too, where a picture may cover it.
 4. Fill in what the template asks for, then **Save**.
+5. Put it on the phones: [Publish a service to CUCM](#publish-a-service-to-cucm).
 
 A city that several places have, such as Paris, is not guessed: the page shows the places, with their region and their
 country. Choose one, then **Save** again. To correct this choice later, click **Choose another place with this name**
@@ -51,6 +53,56 @@ on the page of the service.
 PSM keeps the whole picture. One that is larger than 1600 x 1200 points is reduced to this size. Each model receives
 it at its own size, all of it, on white. With **Whole Width of the Screen**, it also covers the names of the lines, on
 the models that can do it.
+
+## Publish a service to CUCM
+
+1. On the page of the service, in **CUCM Service**, click **Publish to CUCM**.
+2. PSM shows what it is about to create: the name, the address, an XML Service under the phone's Services key, enabled.
+   With a letter such as "é" in the name, it shows the **ASCII Service Name** too, for the phones that need it. **On
+   All Phones** puts it on every phone, without a subscription. It is CUCM's Enterprise Subscription, which cannot
+   change later: to change it, delete the service from CUCM and publish it again.
+3. Click **Publish to CUCM**. No phone restarts.
+4. [Subscribe the phones](#subscribe-the-phones), except with **On All Phones**: then only apply their configuration.
+
+**CUCM Service** then has:
+
+| Button | What it does |
+|---|---|
+| **Refresh** | reads CUCM's phone services and their subscriptions now. PSM does it by itself every 15 minutes |
+| **Update in CUCM** | it is there when the name or the address in CUCM is no longer PSM's, as after you change the name of the service. It writes both in the phone service. Each subscription keeps its own copy of them: [After an update](#after-an-update) |
+| **Delete from CUCM** | deletes the phone service and its subscriptions. The service stays in PSM. CUCM restarts at once the phones that are subscribed to it: the question says how many |
+
+Before each write, PSM reads CUCM again: when something changed since the question, it writes nothing and says so. A
+phone service that you made yourself in CUCM, with the **Service URL** of the page, is known as well.
+
+### Subscribe the phones
+
+In Cisco Unified CM Administration:
+
+1. Open the phone's page. In **Related Links**, choose **Subscribe/Unsubscribe Services**, then **Go**: choose the
+   service, then **Next**, **Subscribe** and **Save**. For many phones, use Bulk Administration.
+2. Click **Apply Config**.
+
+The phone shows the service under its Services key. To have it on a key of its own too, give this service to a
+**Service URL** button of the phone.
+
+A phone that is subscribed may open the service: do not choose it in PSM too. A new subscription works the first time
+that the phone opens the service. When you take a subscription away, the phone can still open its address until PSM
+reads CUCM again: within 15 minutes when CUCM answers, or now with **Refresh**. A phone that was chosen in PSM too, or
+that has a menu with this service, keeps it: **Allowed By** says "PSM" for the first one.
+
+For a user of Extension Mobility, subscribe the device profile: PSM lets the phone where this user is logged in open the
+service.
+
+### After an update
+
+The phones that were already subscribed keep what their subscription says:
+
+- The old name: they still show it. In CUCM, change **Service Name** in the subscription of each phone, then click
+  **Apply Config**. **Update Subscriptions** does not change it.
+- The old address: they still open it. In CUCM, click **Update Subscriptions** on the page of the phone service.
+  CUCM then restarts all the phones that are subscribed to it: do it when nobody needs them. An address changes only
+  with the name of the server, or when somebody changed it in CUCM.
 
 ## The pages of the weather
 
@@ -103,6 +155,8 @@ For a city that it does not see, PSM asks you to untick **Satellite Picture**.
 
 ## Add a menu
 
+![Menu Configuration: a menu with icons, its three entries, the phones that may open it and its address](images/menu.png)
+
 1. Open **Services > Menus** and click **Add New**.
 2. Type its **Name**, and a **Title on the Phone** if the phones must show another one.
 3. Choose its **Kind**: "List", "List with Icons" or "Menu on a Picture".
@@ -135,30 +189,32 @@ this list at once.
 
 ## Choose the phones
 
-A phone opens only what was chosen for it. There are two ways to choose:
+A phone opens the services that it is [subscribed to in CUCM](#subscribe-the-phones): there is nothing to choose for
+them in PSM. Choose here the phones of a menu, and a phone that opens the address of a service in another way than by a
+subscription:
 
 - **From a menu or a service**: click **Add Phones** on its page, tick the phones, then **Add Selected**. To take one
   away, tick **Remove** next to it, then **Save**.
 - **From a phone**: open it in **Device > Phones**, tick its menus and its services, then **Save**. The page also
-  gives their addresses.
+  gives their addresses, and says what the phone is subscribed to in CUCM.
+
+On the page of a service, **Allowed By** says why each phone may open it: "CUCM subscription", "PSM", or both. A
+subscription has no **Remove**: take it away in CUCM.
 
 A menu opens all that it leads to: its services do not have to be chosen too.
 
 ## Put a menu on a phone
 
-The address at the bottom of a menu's page, or of a service's, goes in an IP Phone Service of CUCM. Leave
-`#DEVICENAME#` as it is: each phone writes its own name there. So the same address serves every phone.
+A menu is not published to CUCM by PSM. The address at the bottom of its page goes in an IP Phone Service that you make.
+Leave `#DEVICENAME#` as it is: each phone writes its own name there. So the same address serves every phone.
 
 In Cisco Unified CM Administration:
 
 1. Open **Device > Device Settings > Phone Services** and click **Add New**.
 2. Type a **Service Name**, and the address in **Service URL**. Choose "XML Service" in **Service Category**, and
    "Standard IP Phone Service" in **Service Type**. Tick **Enable**, then **Save**.
-3. Open the phone's page. In **Related Links**, choose **Subscribe/Unsubscribe Services**, then **Go**: choose the
-   service, then **Next**, **Subscribe** and **Save**.
-
-The phone shows the service under its Services key. To have it on a key of its own too, give this service to a
-**Service URL** button of the phone.
+3. [Subscribe the phone](#subscribe-the-phones) to this service, then choose the phone on the menu's page too: PSM does
+   not read the subscriptions of the menus.
 
 ## Delete
 
@@ -166,7 +222,8 @@ The phone shows the service under its Services key. To have it on a key of its o
 
 - the entries of the menus that open what you delete are deleted too;
 - the phones chosen for it are forgotten;
-- an IP Phone Service of CUCM that has its address stays: the phone then says that it was deleted.
+- an IP Phone Service of CUCM that has its address stays: the phone then says that it was deleted. For a service, click
+  **Delete from CUCM** first.
 
 The number in an address is never given again: an old address never opens another menu.
 

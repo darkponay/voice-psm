@@ -9,7 +9,7 @@ The first line that fails says where to look.
 ```bash
 systemctl status voice-psm --no-pager        # does the service run?
 sudo -u voice-psm voice-psm check            # its settings file, the login, its database
-curl --unix-socket /run/voice-psm/http.sock http://localhost/health   # its state: "ready": true when all is well
+curl --unix-socket /run/voice-psm/http.sock http://localhost/health   # its state: "ready", and what is wrong with CUCM
 journalctl -u voice-psm -n 50 --no-pager     # its log, the last lines
 systemctl status voice-apps --no-pager       # the login page of every application
 ```
@@ -30,8 +30,8 @@ PSM's own sentences are in the language of the phone. Here they are in English.
 
 | What the phone shows | Why | What to do |
 |---|---|---|
-| "Access denied", "This phone may not open this service." | The menu was not chosen for this phone; or the request does not come from the address that CUCM shows for it | The log says which: [Why a phone is refused](#why-a-phone-is-refused) |
-| "Not available now", "The service is starting." | PSM has just started for the first time, and has no list of phones yet | Wait a minute. If it stays: `sudo -u voice-apps voice-apps phones` says what is wrong, and [Voice Apps' table](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#the-phones-that-the-applications-ask-for) what to do |
+| "Access denied", "This phone may not open this service." | The phone is not subscribed to this service in CUCM, and the service or the menu was not chosen for it in PSM; or the request does not come from the address that CUCM shows for it | The log says which: [Why a phone is refused](#why-a-phone-is-refused) |
+| "Not available now", "The service is starting." | PSM has just started for the first time, and has no list of phones yet; or it has never read CUCM's phone services, and nothing was chosen for this phone in PSM | Wait a minute. If it stays: `CUCM's phone services`, in `/health`, says [what is wrong](#the-services-in-cucm); `sudo -u voice-apps voice-apps phones` says what is wrong, and [Voice Apps' table](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#the-phones-that-the-applications-ask-for) what to do |
 | "Not available now", "CUCM does not say yet where this phone is." | CUCM does not answer Voice Apps, or has not yet | The same |
 | "Deleted" | The IP Phone Service of CUCM has the address of a menu or of a service that was deleted | Delete it too, or give it another address |
 | "This menu is empty." | The menu has no entry | Add some: [Add a menu](use.md#add-a-menu) |
@@ -44,11 +44,11 @@ PSM's own sentences are in the language of the phone. Here they are in English.
 
 When it is an error of the phone's own:
 
-1. Compare the address, in CUCM, with the one of the menu's page. It begins with `http://`, not
+1. Compare the address, in CUCM, with the one of the page of the service or of the menu. It begins with `http://`, not
    `https://`, and ends with `?name=#DEVICENAME#`.
 2. The phone finds the server's name in its DNS: the phone's own network settings show which one it uses.
 3. On the server, `tail -f /var/log/apache2/*access*.log` shows the request when the phone asks:
-   `/psm/phone/menu/...`, with the status 200. If no line comes, the request does not reach the server.
+   `/psm/phone/service/...`, with the status 200. If no line comes, the request does not reach the server.
 
 A list in the place of icons or of a picture is not an error: [What a phone
 receives](reference.md#what-a-phone-receives).
@@ -60,11 +60,34 @@ receives](reference.md#what-a-phone-receives).
 | End of the line | Why | What to do |
 |---|---|---|
 | "it was not chosen for this phone" | Neither this menu nor one that leads to it was chosen for this phone | [Choose the phones](use.md#choose-the-phones) |
+| "... and the phone is not subscribed to it in CUCM" | It is a service, and PSM read CUCM a moment ago | [Subscribe the phone](use.md#subscribe-the-phones). If it is subscribed, look at the page of the service: the phone service may not be enabled, or have [another address](#the-services-in-cucm) |
+| "... and PSM does not know whether the phone is subscribed to it in CUCM: ..." | CUCM does not answer PSM. The phones that it knew as subscribed go on | [The services in CUCM](#the-services-in-cucm) says what the last words mean |
 | "is not the name of a phone" | The address does not end with `?name=#DEVICENAME#`, or it was opened in a browser | Correct the address |
 | "unknown-device" | CUCM has no phone with this name, or it was added a few minutes ago | Wait 5 minutes for a new phone, then try again |
 | "not-registered" | CUCM says that this phone is not registered | Look at the phone in CUCM |
 | "ip-mismatch" | The request comes from another address than the phone's. The line gives it | A router, a proxy or a NAT between the phones and the server changes the address: let the phones reach the server directly |
 | "shared-ip" | Several phones have the same address in CUCM: they are behind a NAT, or outside, behind an Expressway | The same. PSM is for the phones of the internal network |
+
+## The services in CUCM
+
+**CUCM Service**, on the page of a service, shows "Last Answer" when PSM could not read CUCM the last time. `CUCM's
+phone services`, in `/health`, says the same.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "CUCM is not set up yet in Voice Apps Administration" | Voice Apps does not know CUCM yet | Set it up in **Voice Apps Administration** |
+| "Voice Apps has not given PSM its account in CUCM yet" | Voice Apps has not answered PSM since PSM was installed or upgraded; or `/etc/voice-apps.d/voice-psm.toml` is not the one of its installer | `systemctl status voice-apps`. If it stays, [install PSM again](setup.md#install), with the same link |
+| "CUCM refused the password of Voice Apps' account" | The password was changed in CUCM, or CUCM locked the account | Correct it in Voice Apps Administration: PSM takes it within 30 seconds. With the same password, PSM waits 35 minutes before it tries once more, so that CUCM does not lock the account. If it was locked, unlock it in CUCM first, then `systemctl restart voice-psm`: each restart sends the password once |
+| "Voice Apps' account in CUCM has not the role “Standard AXL API Access”" | It misses this role, or has the one that only reads | [Before you begin](setup.md#before-you-begin) |
+| "CUCM does not answer (...)" | The server does not reach the publisher on port 8443, or CUCM's certificate is not the one that Voice Apps knows. In parentheses, the kind of error | `sudo -u voice-apps voice-apps check` says more |
+| "CUCM does not answer to AXL (HTTP 404)" | "Cisco AXL Web Service" is not activated on the publisher | Activate it in Cisco Unified Serviceability |
+| "CUCM refused: ...", "Nothing was written in CUCM." | CUCM's own words | Correct what they say, then try again |
+| "... so PSM does not know whether it is done." | CUCM took the request and did not answer | Wait a minute, click **Refresh**, and look at the page before you try again |
+| "... was changed in CUCM since the page was shown", "The phones that are subscribed to it are no longer those of the question" | Somebody works in CUCM at the same time | Look at the page as it is now, then try again |
+| **Not as in PSM** | The name or the address of the phone service is no longer PSM's | [Update in CUCM](use.md#publish-a-service-to-cucm) |
+| **Old Address** | The subscription of these phones keeps the address that the phone service had before: they open something else | On the page of the phone service, in CUCM, click **Update Subscriptions**: CUCM restarts the phones that are subscribed to it |
+| The phones still show the old name of the service | Each subscription keeps the name that the phone service had when the phone was subscribed | [After an update](use.md#after-an-update) |
+| "... opens a service with this number on another server" | A phone service of CUCM has the address of a PSM under another name than the one of this server | It is another PSM: leave it. It is this one, by its IP address or an old name: put the **Service URL** of the page in its place, then click **Update Subscriptions**, which restarts the phones that are subscribed |
 
 ## The weather
 
@@ -138,14 +161,18 @@ journalctl -u voice-psm | grep refused  # the phones that were refused, and why
 journalctl -t voice-apps-install        # the installations and upgrades: who asked, how each one ended
 ```
 
-**Logged**: each change with the administrator's user ID, each phone that is refused, what fails. The first time that
-a phone asks for a page, what it says of itself: its model, its screen.
+**Logged**: each change with the administrator's user ID, in PSM and in CUCM, each phone that is refused, what fails.
+The first time that a phone asks for a page, what it says of itself: its model, its screen.
 
-**Never logged**: Open-Meteo's key, the texts and the pictures of the services.
+**Never logged**: the password of Voice Apps' account in CUCM, Open-Meteo's key, the texts and the pictures of the
+services.
 
 | Line | Meaning |
 |---|---|
 | `bjones changed the menu 1 (House)` | an administrator saved it |
+| `bjones: the service 1 (Weather in Lyon) is created in CUCM` | an administrator published it. In the same way: "changed", "deleted" |
+| `deleting CUCM's phone service “Weather in Lyon” (...), subscriptions: 2` | what PSM is about to write in CUCM, just before the line above. In the same way: "creating", "changing" |
+| `CUCM's phone services could not be read: ...` | [The services in CUCM](#the-services-in-cucm). It is written once, then `CUCM's phone services are read again` |
 | `refused menu:1 to SEP00AA00000001: it was not chosen for this phone` | [Why a phone is refused](#why-a-phone-is-refused) |
 | `SEP00AA00000001 asked for menu:1, which no longer exists` | an IP Phone Service of CUCM has an old address |
 | `Open-Meteo does not answer (ConnectError)` | [The weather](#the-weather). It is written once, then `Open-Meteo answers again` |

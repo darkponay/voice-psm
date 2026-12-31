@@ -8,10 +8,12 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from voiceapps_client import phones
 from voiceapps_client.testing import FakeVoiceApps
 
-from voicepsm import cli
+from voicepsm import cli, satellite, weather
 from voicepsm.config import ConfigError, load
+from voicepsm.cucm import services
 from voicepsm.server import DEFAULTS
 from voicepsm.store import MIGRATIONS, Entry, Menu, NameTaken, NewPicture, Service, Store, StoreError
 from voicepsm.templates import TEMPLATES
@@ -142,6 +144,12 @@ def test_the_product_file_says_what_the_pages_say():
 
 def test_the_settings_of_the_page_are_those_of_the_service():
     assert [f.key for f in settings.FIELDS] == list(DEFAULTS)
+
+
+def test_apache_waits_longer_than_a_phone_may():
+    plain = (ROOT / "deploy" / "apache" / "voice-psm.conf").read_text(encoding="utf-8")
+    longest = phones.ADDRESS_WAIT + 1 + services.PATIENCE + max(weather.TIMEOUT + 1, satellite.PHONE_WAIT)
+    assert int(re.search(r"/phone/\S* timeout=([0-9]+)", plain)[1]) > longest + 2
 
 
 def test_only_the_phones_pages_answer_over_http():

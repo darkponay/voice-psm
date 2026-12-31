@@ -5,7 +5,8 @@
     POST /ui/phones/<name>/save
     GET  /ui/models                  what each model can show
 
-Nothing is written in CUCM: PSM only keeps what each phone may open.
+Nothing is written in CUCM: PSM keeps what is chosen here for each phone, and shows beside it the services that the phone is
+subscribed to in CUCM.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from voiceapps_client.phones import Phone
 from voicepsm import models
 from voicepsm.models import MODELS, Model
 from voicepsm.phone.texts import LANGUAGES
-from voicepsm.store import Catalog
+from voicepsm.store import Catalog, Service
 from voicepsm.web.common import KINDS, NO_LIST, WHOLE, kind_of, path_of
 
 log = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ class PhonePages:
                                 search=("about", "name", "model", "owner", "opens"))
 
         def opens(phone: Phone) -> list[str]:
-            refs = catalog.allowed.get(phone.name.upper(), ())
+            refs = {*catalog.allowed.get(phone.name.upper(), ()), *(service.ref for service in self._subscribed(catalog, phone))}
             return sorted((catalog.get(ref).name for ref in refs), key=str.casefold)
 
         shown = listing.show(self._desk_phones(), {"name": lambda p: p.name, "about": lambda p: p.description,
@@ -87,6 +88,11 @@ class PhonePages:
         return [Field(kind.topic, kind.names, "checks", tuple(
             (str(r.id), r.name) for r in sorted(records.values(), key=lambda r: r.name.casefold())))
             for kind, records in zip(KINDS.values(), (catalog.menus, catalog.services), strict=True)]
+
+    def _subscribed(self, catalog: Catalog, phone: Phone) -> list[Service]:
+        """The services that the phone is subscribed to in CUCM; those of every phone too, and those of who is logged in on it."""
+        ids = self.state.cucm.reading.opened_by(phone.name)
+        return sorted((s for id, s in catalog.services.items() if id in ids), key=lambda s: s.name.casefold())
 
     async def _registration(self, name: str) -> list[Fact]:
         """Where CUCM shows the phone: PSM answers it at this address only."""
@@ -107,8 +113,11 @@ class PhonePages:
         model = models.of(phone.model)
         chosen = catalog.allowed.get(phone.name.upper(), frozenset())
         protocol = f", {phone.protocol}" if phone.protocol else ""
-        rows = [Row(field, tuple(ref.partition(":")[2] for ref in chosen if ref.startswith(f"{kind.key}:")))
+        rows: list[Row | Fact] = [Row(field, tuple(ref.partition(":")[2] for ref in chosen if ref.startswith(f"{kind.key}:")))
                 for field, kind in zip(self._fields(catalog), KINDS.values(), strict=True)]
+        if subscribed := self._subscribed(catalog, phone):
+            first, *others = (Cell(s.name, to=path_of(s.ref)) for s in subscribed)
+            rows.append(Fact("Subscribed in CUCM", first.text, to=first.to, more=tuple(others)))
         records = sorted((catalog.get(ref) for ref in chosen), key=lambda r: (kind_of(r.ref).key, r.name.casefold()))
         groups = [
             Group("Phone Information", [

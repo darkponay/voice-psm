@@ -75,7 +75,7 @@ def test_a_text_service_from_its_template_to_its_deletion(browser, state):
     page = read(browser.get(f"/ui/services/{id}"))
     assert page.status == [("info", "Add successful")] and page.toolbar == ["Save", "Delete", "Copy", "Add New"]
     assert page.values["Text"] == "First line\n\nFirst line"  # the same lines, the empty one too
-    assert page.values["For a Key or a CUCM Service"] == f"http://testserver/ui/phone/service/{id}?name=#DEVICENAME#"
+    assert page.values["Service URL"] == f"http://testserver/ui/phone/service/{id}?name=#DEVICENAME#"
     assert page.press(browser, "Save", headers=ORIGIN).status_code == 303
     assert read(browser.get(f"/ui/services/{id}")).status == [("info", "No changes were specified")]
     question = read(browser.get(f"/ui/services/{id}")).press(browser, "Delete")

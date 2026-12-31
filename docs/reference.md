@@ -15,8 +15,8 @@ They are set on **System > Settings**, kept in the database, and used at once, w
 | EUMETSAT | `satellite.on` | Enabled | "Disabled": nothing is sent to view.eumetsat.int, and the phones say that the picture is not available |
 | Language of an Unknown Locale | `phones.language` | English | English, French, German or Spanish: for the phones whose User Locale is another one |
 
-The connection to CUCM, the administrators and the time zone are Voice Apps', the same for every application:
-**Navigation > Voice Apps Administration**. PSM takes a change there within 30 seconds.
+The connection to CUCM and its account, the administrators and the time zone are Voice Apps', the same for every
+application: **Navigation > Voice Apps Administration**. PSM takes a change there within 30 seconds.
 
 `voice-psm settings` lists every setting and its value.
 
@@ -34,9 +34,11 @@ it once, from `config.example.toml`, and never changes it afterwards. No passwor
 
 - An unknown, misspelled or missing setting is an error, never ignored: the service does not start, and `voice-psm
   check` says why.
-- **Another name for the server**: only when Voice Apps was installed again under this name (`voice-apps-update
-  --host` prints it). Change it in `web.admin_base_url`, then install PSM again, with the same link. The addresses of
-  the menus have the new name too: change them in CUCM.
+- **Another name for the server**: only when Voice Apps was installed again under this name (`voice-apps-update --host`
+  prints it). Change it in `web.admin_base_url`, then install PSM again, with the same link. The addresses of the
+  services and of the menus have the new name too: in CUCM, put the new one in the **Service URL** of each of their
+  phone services, then click **Update Subscriptions** there, which restarts the phones that are subscribed. Do not
+  delete these phone services: their subscriptions would go too.
 - **Another folder for the database**: it must belong to the user `voice-psm`. The service may only write in
   `/var/lib/voice-psm`: allow the other folder with `systemctl edit voice-psm`, and the lines `[Service]` and
   `ReadWritePaths=/the/folder`.
@@ -109,7 +111,8 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 2. It comes from the IP address that CUCM shows for this phone, and that no other phone has. When CUCM said it more
    than a minute ago, Voice Apps asks again first. An address that CUCM gave more than an hour ago proves nothing.
    Phones that share one address, behind a NAT or an Expressway, are refused.
-3. The menu or the service was chosen for this phone, or a menu that was chosen for it leads there.
+3. The phone is subscribed to this service in CUCM, as [PSM reads it](#the-services-in-cucm); or the menu or the service
+   was chosen for this phone in PSM, or a menu that was chosen for it leads there.
 
 ### What a phone receives
 
@@ -141,7 +144,36 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | The text of an entry | 64 characters; 32 on a picture |
 | The text of a service | 4000 characters |
 | A picture that is sent | PNG or JPEG, 10 MB, 50 million points. It is kept at 1600 x 1200 points at most, with nothing but its points |
-| Phones shown on the page of a menu | 100: **Device > Phones** shows the others |
+| Phones shown on the page of a menu or of a service | 100: **Device > Phones** shows the others, except the device profiles, which only CUCM shows |
+
+## The services in CUCM
+
+PSM knows a phone service of CUCM by its address: `http://`, the name of this server, `/psm/phone/service/` and the
+number of the service. Its name does not count, and neither does who made it.
+
+| What PSM reads in CUCM | When |
+|---|---|
+| The phone services, the subscriptions to those that open a service of PSM, and who is logged in with Extension Mobility on which phone (only when a device profile has one of these subscriptions) | every 15 minutes; with **Refresh**; before and after each write; when Voice Apps gives another account, address or certificate |
+| The same | when a phone opens a service that it is not known to be subscribed to: every 10 seconds at most, for all the phones together. The phone waits 5 seconds at most |
+| CUCM does not answer | what was read last stays, however old, also after a restart. PSM asks again after a minute. When it has never read this CUCM, a phone that nothing was chosen for in PSM sees "Not available now", and asks again by itself |
+| CUCM refuses the password | nothing is sent for 35 minutes, then one request. Another password from Voice Apps is tried at once. `systemctl restart voice-psm` ends the pause, and sends the password once |
+
+What a phone may then open:
+
+- a service with an Enterprise Subscription: every phone;
+- a service that the phone is subscribed to, or the device profile of the user who is logged in on it. The address that
+  counts is the one that the subscription keeps: the phone opens this one;
+- a phone service that is not enabled lets no phone in.
+
+What PSM writes there, only when an administrator confirms it on the page of a service:
+
+| Button | What is written |
+|---|---|
+| **Publish to CUCM** | a new phone service: **Service Name**, the name in PSM, with `'` for `"`, which CUCM refuses; **ASCII Service Name**, the same without its accents; **Service Description**, such as `PSM: service 1`; **Service URL**; "XML Service", "Standard IP Phone Service", enabled; **Enterprise Subscription**, if **On All Phones** is ticked |
+| **Update in CUCM** | the two names and the **Service URL**, when they are not PSM's; the **Secure-Service URL** too, if it is not empty |
+| **Delete from CUCM** | the phone service is deleted, and CUCM deletes its subscriptions |
+
+PSM never writes a subscription, nor anything else of a phone.
 
 ## The weather
 
@@ -162,7 +194,7 @@ with [its own limits](https://open-meteo.com/en/terms). With a key, PSM asks `cu
 | The time of the last picture | every 3 minutes, day and night, when a phone that shows pictures may open the page **Satellite Picture** of a service |
 | A picture | as soon as PSM knows that it is there, once for all the phones with the same size of page. The phones get those that PSM has, and do not wait |
 | The borders | once for each map |
-| After a restart, or for a new service | within half a minute, the last pictures first, then those of the last six hours: about 20 seconds for one service |
+| After a restart, or for a new service | within half a minute after PSM knows that a phone may open it (a new subscription: once PSM has [read it in CUCM](#the-services-in-cucm)), the last pictures first, then those of the last six hours: about 20 seconds for one service |
 | EUMETSAT does not answer | the last picture that PSM has of the same map stays, with its time, for 6 hours. It is asked again after a minute, then less and less often, every 10 minutes at the end. The pictures are in memory only: PSM asks for them again after a restart |
 
 The pictures are those of Meteosat Third Generation, in the composition that EUMETSAT names GeoColour: one every 10
@@ -189,11 +221,11 @@ page. The page **Help > About** has the whole sentence.
 | `/usr/local/bin/voice-psm` | the command, a link into this environment |
 | `/etc/voice-psm/config.toml` | the [configuration file](#configuration-file): root writes it, the group `voice-psm` reads it (mode 640) |
 | `/var/lib/voice-psm/` | the folder of the database, for the user `voice-psm` only (mode 700) |
-| `/var/lib/voice-psm/voice-psm.db`, `-wal`, `-shm` | the database: the menus, the services, their pictures, the phones chosen for them, the settings, the last list of CUCM's phones |
+| `/var/lib/voice-psm/voice-psm.db`, `-wal`, `-shm` | the database: the menus, the services, their pictures, the phones chosen for them, the settings, the last copy of what Voice Apps and CUCM gave: the account in CUCM with its password, the phones, the phone services and their subscriptions |
 | `/run/voice-psm/http.sock` | the socket where Apache reaches the service |
 | `/run/voice-apps.d/voice-psm/apps.sock` | the socket where PSM asks Voice Apps who is logged in, and gets CUCM's settings and phones |
 | `/etc/systemd/system/voice-psm.service` | the service |
-| `/etc/voice-apps.d/voice-psm.toml` | the product file: Voice Apps reads it for the login, the **Navigation** menu, and PSM's right to CUCM's phones (`cucm_phones`) |
+| `/etc/voice-apps.d/voice-psm.toml` | the product file: Voice Apps reads it for the login, the **Navigation** menu, and PSM's rights to CUCM's phones (`cucm_phones`) and to CUCM's account (`cucm_password`) |
 | `/etc/apache2/svc.d/voice-psm.conf` | Apache, port 80: the pages of the phones; sends browsers to HTTPS |
 | `/etc/apache2/svc-ssl.d/voice-psm-ssl.conf` | Apache, port 443: the pages |
 | `/var/backups/voice-apps/voice-psm/` | Voice Apps' copy of the previous version and of its database |
@@ -213,7 +245,7 @@ that the installer replaced is kept next to it, as `.bak`.
 | this server | `geocoding-api.open-meteo.com` | TCP 443 | the cities of the weather and of the satellite |
 | this server | `api.open-meteo.com`, or `customer-api.open-meteo.com` with a key | TCP 443 | the weather |
 | this server | `view.eumetsat.int` | TCP 443 | the satellite |
-| this server | the CUCM publisher | TCP 8443 | AXL and RisPort70, for Voice Apps |
+| this server | the CUCM publisher | TCP 8443 | AXL, for PSM and for Voice Apps; RisPort70, for Voice Apps |
 | this server | GitHub and PyPI | TCP 443 | the installation and the upgrades only |
 
 PSM never calls a phone: the phones call PSM.
@@ -242,22 +274,27 @@ curl --unix-socket /run/voice-psm/http.sock http://localhost/health
 | `ready` | `true` when Voice Apps answers. Else `false`, with the HTTP status 503 |
 | `login (voice-apps)` | "answers", "does not answer", or "not asked yet" |
 | `CUCM's phones` | how many, how long ago Voice Apps gave them and their addresses, and what is wrong with it (`problems`) |
+| `CUCM's phone services` | "no problem", or why PSM could not read them the last time |
 | `weather` | "no problem", "off", or why Open-Meteo gave no answer the last time |
 | `satellite` | the same, for EUMETSAT |
 
 ## Passwords and security
 
-- **PSM has no password of its own**, but Open-Meteo's key if you give it one. This key is in the database as it is,
-  not encrypted: only the user `voice-psm` and root can read it. It is never shown on a page, never logged, and never
-  printed by a command.
-- **PSM never sees the password of an administrator**, nor the one of Voice Apps' CUCM account.
+- **The passwords**: Voice Apps gives PSM the password of its account in CUCM, and you may give it Open-Meteo's key.
+  Both are in the database as they are, not encrypted: only the user `voice-psm` and root can read it. Whoever reads a
+  copy of the database can read them: keep the backups as private. They are never shown on a page, never logged, and
+  never printed by a command.
+- **A password that CUCM refuses** counts toward locking the account, which every application shares. PSM then sends
+  nothing for 35 minutes, unless it is restarted.
+- **PSM never sees the password of an administrator.**
 - **Between the phones and this server, nothing is encrypted**: the phones ask over HTTP. Somebody who listens to the
   network reads what the phones show.
 - **A phone is known by its address**, which is not a password: somebody who takes the address of a phone on its
   network can open its menus. The checks are in [Which phone is answered](#which-phone-is-answered).
 - **A picture that is sent is read and written again** before it is kept: nothing but its points stays, neither
   the place and the time that a camera writes, nor a comment.
-- **Every administrator** manages every menu, every service and every phone.
+- **Every administrator** manages every menu, every service and every phone, and may publish a service to CUCM or delete
+  it there: PSM writes with Voice Apps' account, and its log has the administrator's user ID.
 - **The applications share one address**, `https://svc.example.net`. A form of one is worth nothing in another. A page
   is refused if it did not come through Apache's HTTPS site.
 

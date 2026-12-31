@@ -4,8 +4,8 @@
     GET  /ui/services/new        Add New: the choice of the template; then, with ?template=<key>, a new service; with
                                  ?copy=<id>, a new service with the values of this one
     POST /ui/services/new        its button Save
-    GET  /ui/services/<id>       one service: what its template asks for, its phones, its address. With ?places=1, the places that
-                                 have the name of its city, to choose another one
+    GET  /ui/services/<id>       one service: what its template asks for, the service in CUCM (web/cucm.py), its phones. With
+                                 ?places=1, the places that have the name of its city, to choose another one
     POST /ui/services/<id>/save
 
 A city is looked up when it is saved, and when its other places are asked for. When several places have its name, the page shows them, and the next Save keeps the one
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import math
 import re
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -85,12 +86,14 @@ class ServicePages:
         listing = lists.listing(request.query_params, session.lists, "services", path=SERVICE.path,
                                 search=("name", "about", "template", "menus"), columns=COLUMNS)
         menus = {id: [m.name for m in catalog.used_by(service.ref)] for id, service in catalog.services.items()}
-        phones = {id: len(catalog.phones_of(service.ref)) for id, service in catalog.services.items()}
+        reading = self.state.cucm.reading
+        phones = {id: math.inf if reading.everywhere(id) else len(self._who_opens(catalog, service.ref)[0])
+                  for id, service in catalog.services.items()}
         shown = listing.show(catalog.services.values(), {
             "name": lambda s: s.name, "about": lambda s: s.about, "template": lambda s: TEMPLATES[s.template].name,
             "menus": lambda s: menus[s.id]}, {"phones": lambda s: phones[s.id]})
-        rows = [ListRow([Cell(s.name, to=path_of(s.ref)), s.about, TEMPLATES[s.template].name, ", ".join(menus[s.id]), phones[s.id]],
-                        key=str(s.id)) for s in shown]
+        rows = [ListRow([Cell(s.name, to=path_of(s.ref)), s.about, TEMPLATES[s.template].name, ", ".join(menus[s.id]),
+                         "All" if phones[s.id] == math.inf else phones[s.id]], key=str(s.id)) for s in shown]
         return self.page("voiceapps/findlist.html", session, title=SERVICE.list_title, topic="services", name="Services",
                          object="Services", listing=listing, rows=rows, selected=f"{SERVICE.path}/delete", empty="No service yet.",
                          buttons=list_buttons(listing, add=f"{SERVICE.path}/new", select=True), messages=listing.result)
@@ -148,7 +151,7 @@ class ServicePages:
         if used := catalog.used_by(service.ref):
             info.append(Fact("Used by the Menus", Cell(used[0].name, to=path_of(used[0].ref)).text, to=path_of(used[0].ref),
                              more=tuple(Cell(m.name, to=path_of(m.ref)) for m in used[1:])))
-        groups += [self._phones_group(catalog, service, away), self._address_group(service)]
+        groups += [self._cucm_group(service), self._phones_group(catalog, service, away)]
         return self.page("record.html", session, status, save=f"{path}/save", digest=forms.digest(service), groups=groups,
                          buttons=[SAVE, delete(f"{path}/delete"), Button("Copy", "copy", to=f"{SERVICE.path}/new?copy={service.id}"),
                                   add_new(f"{SERVICE.path}/new")], messages=messages, **common)

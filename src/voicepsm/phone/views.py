@@ -14,7 +14,8 @@
 A phone has no password. Three checks take its place, for the pictures too:
 - the request says which phone it is from (name=): a phone writes its own name there;
 - it comes from the address that CUCM shows for this phone (voiceapps_client.phones);
-- the menu or the service was chosen for this phone in PSM, or a menu that was chosen for it leads there.
+- the menu or the service was chosen for this phone in PSM, or a menu that was chosen for it leads there; or the phone is
+  subscribed to the service in CUCM (cucm/services.py).
 
 A page is always answered in HTTP 200 with an XML object, the refusals too: a phone shows nothing useful for an HTTP error. The
 log says why, the phone does not. A picture that is refused, and an address that PSM never gave, are a 404.
@@ -45,6 +46,7 @@ from voiceapps_client.phones import Phone, Verdict, parse_ip
 from voiceapps_client.texts import when
 
 from voicepsm import graphs, models, pictures
+from voicepsm.cucm.services import PREFIX
 from voicepsm.models import Model, Size, page_of
 from voicepsm.phone import xml
 from voicepsm.phone.texts import TEXTS
@@ -64,7 +66,6 @@ NAME = re.compile(r"[A-Za-z0-9._-]{1,50}")
 VALUE = re.compile(r"[a-z0-9]{1,12}")  # of these:
 VALUES = ("list", "view", "at", "around")
 TIME = "%Y%m%d%H%M"  # of at=, UTC
-PREFIX = "SEP"  # of the phones: a softphone, an analog gateway show no page
 EXPIRED = {"Expires": "Sat, 01 Jan 2000 00:00:00 GMT"}  # the 8800 want a date after 1970
 # The places of the softkeys. On the menus of a 7900, the phone's own "Select" and "Exit" have them. The 8900 and 9900 put their
 # own "Exit" first; the guide does not say whether they follow the places that a page asks for.
@@ -130,24 +131,33 @@ class PhoneViews:
         forwarded = parse_ip(",".join(request.headers.getlist("x-forwarded-for")).rpartition(",")[2])
         verdict = await phones.verify(name, str(forwarded or ""))
         phone = phones.get(name)
+        same = {key: value for key, value in request.query_params.items() if key in VALUES and VALUE.fullmatch(value)}
+        again = _refresh(_url(self.state, ref.replace(":", "/"), name, **same))  # with "not now": the phone asks by itself
         if verdict is Verdict.NO_DATA:
             log.warning("%s asked for %s: Voice Apps has not said yet where the phones are", name, ref)
-            same = {key: value for key, value in request.query_params.items() if key in VALUES and VALUE.fullmatch(value)}
-            return _message(words, "no_address" if phones.ready else "starting",
-                            headers=_refresh(_url(self.state, ref.replace(":", "/"), name, **same)))
+            return _message(words, "no_address" if phones.ready else "starting", headers=again)
         if not verdict.allowed or phone is None:
             log.warning("refused %s to %s, from %s: %s", ref, name, forwarded, verdict.value)
             return _message(words, "denied")
         self._log_headers(phone, request)
         catalog = await asyncio.to_thread(self.state.store.catalog)
         asked = Asked(self.state, phone, catalog)
-        if ref not in catalog.opened_by(name):
-            if catalog.get(ref) is None:
-                log.info("%s asked for %s, which no longer exists", name, ref)
-                return _message(asked.words, "gone")
-            log.warning("refused %s to %s: it was not chosen for this phone", ref, name)
-            return _message(asked.words, "denied")
-        return asked
+        if ref in self.state.opened_by(catalog, name):
+            return asked
+        if catalog.get(ref) is None:
+            log.info("%s asked for %s, which no longer exists", name, ref)
+            return _message(asked.words, "gone")
+        why = "it was not chosen for this phone"
+        if ref.startswith("service:"):  # a menu is never in CUCM's list of services
+            problem = await self.state.cucm.ask_again()
+            if ref in self.state.opened_by(catalog, name):  # subscribed since the last reading
+                return asked
+            why += (f", and PSM does not know whether the phone is subscribed to it in CUCM: {problem}" if problem else
+                    ", and the phone is not subscribed to it in CUCM")
+        log.warning("refused %s to %s: %s", ref, name, why)
+        if ref.startswith("service:") and not self.state.cucm.reading.at:  # nothing is known of the subscriptions: it may be allowed
+            return _message(asked.words, "starting", headers=again)
+        return _message(asked.words, "denied")
 
     def _log_headers(self, phone: Phone, request: Request) -> None:
         if phone.name in self._seen or len(self._seen) >= MOST_SEEN:

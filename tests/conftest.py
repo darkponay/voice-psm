@@ -1,19 +1,24 @@
-"""What the tests share: PSM as Apache, Voice Apps, CUCM's phones and Open-Meteo see it, without any of them."""
+"""What the tests share: PSM as Apache, Voice Apps, CUCM, its phones and Open-Meteo see it, without any of them."""
 
 import io
+import re
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
+from xml.sax.saxutils import escape
 
 import httpx
 import pytest
+from defusedxml import ElementTree
 from PIL import Image
 from starlette.testclient import TestClient
 from voiceapps_client import COOKIE
 from voiceapps_client.reading import read
-from voiceapps_client.testing import FakeVoiceApps
+from voiceapps_client.testing import PUBLISHER, FakeVoiceApps
 
 from voicepsm.config import Config
+from voicepsm.cucm.services import Cucm
 from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Service, Store
@@ -87,9 +92,121 @@ class FakeOpenMeteo:
                       "temperature_2m_min": [-4.2, 2.0, -12.0, 14.0]}})
 
 
+class FakeCucm:
+    """Answers in the place of CUCM, to AXL: its IP Phone Services, who is subscribed to them, who is logged in where."""
+
+    def __init__(self):
+        self.services = {}  # uuid -> the columns of telecasterservice
+        self.subscriptions = []  # (uuid of the subscription, of the service, the device, its own copy of the address)
+        self.devices = {name: (about, model, "1") for name, _ip, model, _protocol, _locale, about in PHONES}
+        self.logins = {}  # a phone -> a device profile
+        self.status = 200  # of every answer
+        self.fault = ""  # what it says when it refuses
+        self.silent = set()  # the operations that are done without an answer
+        self.asked = []  # the operations
+        self.sent = []  # (operation, what was written)
+        self.restarted = []  # the phones that CUCM restarted
+        self.wrong = []  # the requests that no CUCM would take: PSM hides what is raised here
+
+    def add(self, name, url, *, enabled=True, everywhere=False, secure=""):
+        """Somebody adds a service in CUCM Administration. `url`: the number of a service of PSM, or an address."""
+        id = str(uuid.uuid4())
+        self.services[id] = {"name": name, "url": service_url(url) if isinstance(url, int) else url, "secureurl": secure,
+                             "enabled": "ft"[enabled], "enterprise": "ft"[everywhere], "ascii": name}
+        return id
+
+    def add_profile(self, name, about, model="Cisco 7975"):
+        self.devices[name] = (about, model, "254")
+
+    def subscribe(self, device, service, url=""):
+        """A subscription has its own copy of the address."""
+        self.subscriptions.append((str(uuid.uuid4()), service, device, url or self.services[service]["url"]))
+
+    def unsubscribe(self, device):
+        self.subscriptions = [row for row in self.subscriptions if row[2] != device]
+
+    def __call__(self, request):
+        try:
+            return self._answer(request)
+        except httpx.HTTPError:
+            raise
+        except Exception as problem:
+            self.wrong.append(repr(problem))
+            raise
+
+    def _answer(self, request):
+        assert str(request.url) == f"https://{PUBLISHER}:8443/axl/" and request.headers["authorization"].startswith("Basic ")
+        root = ElementTree.fromstring(request.content)
+        body = next(e for e in root.iter() if e.tag.endswith("}Body"))[0]
+        operation = body.tag.rpartition("}")[2]
+        assert request.headers["soapaction"] == f'"CUCM:DB ver=15.0 {operation}"'
+        self.asked.append(operation)
+        if self.status != 200:
+            return httpx.Response(self.status, text="<html>no</html>")
+        if self.fault and operation != "executeSQLQuery":
+            return httpx.Response(500, text=self._envelope(
+                f"<soapenv:Fault><faultcode>soapenv:Client</faultcode><faultstring>{escape(self.fault)}</faultstring></soapenv:Fault>"))
+        answer = self._rows(body[0].text) if operation == "executeSQLQuery" else self._write(operation, body)
+        if operation in self.silent:
+            raise httpx.ReadTimeout("too long", request=request)
+        return httpx.Response(200, text=self._envelope(f"<ns:{operation}Response><return>{answer}</return></ns:{operation}Response>"))
+
+    @staticmethod
+    def _envelope(inside):
+        return ('<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body>'
+                f'<x xmlns:ns="http://www.cisco.com/AXL/API/15.0">{inside}</x></soapenv:Body></soapenv:Envelope>')
+
+    def _rows(self, query):
+        skip, first = map(int, re.search(r"SELECT SKIP ([0-9]+) FIRST ([0-9]+) ", query).groups())
+        if "FROM telecasterservice" in query:
+            rows = [{"pkid": id, **service} for id, service in self.services.items()]
+        elif "FROM extensionmobilitydynamic" in query:
+            rows = [{"pkid": f"{i:036}", "devicename": phone, "profilename": profile} for i, (phone, profile) in enumerate(self.logins.items())]
+        else:
+            wanted = set(re.findall(r"'([0-9a-f-]{36})'", query))
+            assert wanted or "tss.serviceurl LIKE '%/phone/service/%'" in query, query
+            rows = [{"pkid": id, "service": service, "enabled": self.services[service]["enabled"], "devicename": device, "tkclass": kind,
+                     "devdesc": about, "modelname": model, "suburl": url}
+                    for id, service, device, url in self.subscriptions for about, model, kind in [self.devices[device]]
+                    if (service in wanted if wanted else "/phone/service/" in url)]
+        rows = sorted(rows, key=lambda row: row["pkid"])[skip:skip + first]
+        return "".join("<row>" + "".join(f"<{key}>{escape(value)}</{key}>" for key, value in row.items()) + "</row>" for row in rows)
+
+    def _write(self, operation, body):
+        values = {e.tag.rpartition("}")[2]: e.text or "" for e in body.iter() if len(e) == 0}
+        self.sent.append((operation, values))
+        if operation == "addIpPhoneServices":
+            id = self.add(values["serviceName"], values["serviceUrl"], enabled=values["enabled"] == "true",
+                          everywhere=values["enterpriseSubscription"] == "true")
+            self.services[id]["ascii"] = values["asciiServiceName"]
+            return f"{{{id.upper()}}}"
+        id = values["uuid"].strip("{}").lower()
+        if operation == "updateIpPhoneServices":
+            columns = {"newServiceName": "name", "asciiServiceName": "ascii", "serviceUrl": "url", "secureServiceUrl": "secureurl"}
+            self.services[id] |= {columns[key]: value for key, value in values.items() if key != "uuid"}
+        else:
+            assert operation == "removeIpPhoneServices"
+            del self.services[id]
+            self.restarted += [row[2] for row in self.subscriptions if row[1] == id]
+            self.subscriptions = [row for row in self.subscriptions if row[1] != id]
+        return f"{{{id.upper()}}}"
+
+
+def service_url(id):
+    """The address of a service of PSM, for CUCM."""
+    return f"http://testserver/ui/phone/service/{id}?name=#DEVICENAME#"
+
+
+@pytest.fixture
+def cucm():
+    cucm = FakeCucm()
+    yield cucm
+    assert not cucm.wrong
+
+
 @pytest.fixture
 def fake():
-    fake = FakeVoiceApps("voice-psm", phones=True)
+    fake = FakeVoiceApps("voice-psm", phones=True, password=True)
     for name, ip, model, protocol, locale, about in PHONES:
         fake.add_phone(name, ip, model=model, protocol=protocol, locale=locale, description=about)
     return fake
@@ -106,10 +223,11 @@ def eumetsat():
 
 
 @pytest.fixture
-def state(tmp_path, fake, meteo, eumetsat):
+def state(tmp_path, fake, meteo, eumetsat, cucm):
     config = Config(Path("config.toml"), tmp_path / "test.db", "/run/voice-psm/http.sock", f"{SITE}/ui")
     return State(config, Store(config.database), fake.client(), Weather(httpx.MockTransport(meteo)),
-                 Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now))
+                 Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now),
+                 Cucm(config.phone_base_url, httpx.MockTransport(cucm)))
 
 
 @pytest.fixture
@@ -122,7 +240,7 @@ def server(state):
     state.ahead.watch = nothing
     with TestClient(create_app(state, Views(state)), base_url=SITE, headers={"X-Voice-Psm-Https": "1"},
                     follow_redirects=False) as client:
-        while not (state.phones.ready and state.settings.ready):
+        while not (state.phones.ready and state.settings.ready and state.cucm.reading.at):
             client.get("/health")
         yield client
 
