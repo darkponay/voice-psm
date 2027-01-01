@@ -19,6 +19,7 @@ import logging
 import math
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from starlette.requests import Request
@@ -30,12 +31,14 @@ from voiceapps_client.lists import Column, ListRow
 from voiceapps_client.pages import SAVE, Button, add_new, delete, list_buttons
 
 from voicepsm import rooms, satellite
+from voicepsm.automatic import Rooms
 from voicepsm.phone.xml import LONGEST_TITLE
 from voicepsm.store import Catalog, NameTaken, NewPicture, Service
 from voicepsm.templates import TEMPLATES, VIEWS, Template
 from voicepsm.weather import Place, WeatherError
-from voicepsm.web.common import FORM_FIELDS, FORM_SIZE, PICTURE, SERVICE, WHOLE, Text, path_of
-from voicepsm.web.rooms import NO_SERVER, order_field, ticked
+from voicepsm.web.automatic import AUTOMATIC, ROOMS_CHANGED
+from voicepsm.web.common import FORM_FIELDS, FORM_SIZE, PICTURE, SERVICE, WHOLE, LinkRow, Text, path_of, shown_by
+from voicepsm.web.rooms import NO_SERVER, order_fields, ticked
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +51,11 @@ TEMPLATE = Field("template", "Template", "choice", tuple((t.key, f"{t.name}: {t.
 COLUMNS = (Column("name", "Name"), Column("about", "Description", sort=False), Column("template", "Template"),
            Column("menus", "Menus", sort=False), Column("phones", "Phones"))
 
+ROOM = Field("room", "Room", "choice", required=True,
+             help="One of the rooms of the houses: of the services made from the template “Home Assistant”. The phones of this service see "
+                  "this room, and nothing else of the house.")
+ROOM_IN_HELP = dataclasses.replace(ROOM, kind="text")  # without "Allowed values"
+
 FIRST_VALUES = {"around": "500", **{view.key: True for view in VIEWS}}  # of the fields of a new service that are not empty
 
 SEVERAL = "Several places have this name: choose one, then click Save."
@@ -58,8 +66,27 @@ OFF = "Open-Meteo is off: turn it on in System > Settings to look up a city."
 WEATHER_OFF = "Open-Meteo is off in System > Settings: the phones say that the weather is not available."
 SATELLITE_OFF = "EUMETSAT is off in System > Settings: the phones say that the satellite picture is not available."
 NO_PAGE = "Choose at least one page of the phones."
+NOT_YET = "Home Assistant was not read yet: try again in a minute."
+NO_ROOM = "No service of the template “Home Assistant” has a room yet: add the house and its rooms first."
+ROOM_GONE = "The room of this service no longer exists: its phones say so. Choose another one, then click Save."
 NOT_SEEN = ("The satellite does not see this city: it is above the equator, south of Ghana, and this city is too far from there. "
             "Untick Satellite Picture.")
+
+
+@dataclass(frozen=True)
+class Offered:
+    """A room, in the list of the field Room."""
+
+    house: int  # the id of the service
+    key: str
+    name: str
+    words: str
+    there: bool = True  # False: Home Assistant no longer has it
+
+    @property
+    def fields(self) -> dict[str, Any]:
+        """Of the service that shows it. `called`: its name then, to say when it is another one."""
+        return {"house": self.house, "room": self.key, "called": self.name}
 
 
 def place_field(places: Iterable[Place]) -> Field:
@@ -102,7 +129,7 @@ class ServicePages:
     # ----- one service ------------------------------------------------------------------------------------------------
 
     def _service_page(self, session: Session, catalog: Catalog, service: Service, status: int = 200, *,
-                      typed: forms.Typed | None = None, places: Iterable[Place] = (), away: Iterable[str] = (), rooms_away: Iterable[int] = (),
+                      typed: forms.Typed | None = None, places: Iterable[Place] = (), away: Iterable[str] = (), rooms_away: Iterable[str] = (),
                       picture_error: str = "", sent: bool = False, copy: Service | None = None,
                       messages: Iterable[tuple[str, str]] = ()) -> Response:
         """`service`: as it is saved; a new one has the id 0. `copy`: the service that a new one is a copy of. `places`: those that
@@ -133,14 +160,20 @@ class ServicePages:
                 Cell("Choose another place with this name", to=f"{path_of(service.ref)}?places=1"),) if service.id else ""))
         groups: list[Group] = [Group("Service Information", info), *(Group(name, rows) for name, rows in frames)]
         messages = list(messages)
-        if template.key == rooms.TEMPLATE:
-            groups.append(self._rooms_group(service, typed, rooms_away))
+        house = self.state.rooms(service) if template.key == rooms.TEMPLATE else None
+        if house:
+            groups += [self._automatic_group(house, typed), self._rooms_group(house, typed, rooms_away)]
             if not self.state.houses:
                 messages.append(("warning", NO_SERVER))
+        if template.key == rooms.ONE_ROOM:
+            row, problem = self._room_row(catalog, service, typed)
+            groups.append(Group("Home Assistant Settings", [row]))
+            if problem:
+                messages.append(("warning", problem))
         if errors or picture_error:
             wrong = {**errors, **({PICTURE.key: picture_error} if picture_error else {})}
             wanted = [*FIELDS, PICTURE, *template.fields, place_field(places),
-                      *(order_field(n) for n in range(1, len(service.fields.get("rooms", ())) + 1))]
+                      AUTOMATIC, ROOM, *(order_fields(house) if house else ())]
             messages.append(("error", forms.refused(wrong, wanted, new=not service.id)))
         if typed is None and template.key == "weather":
             ticked = {view.key for view in VIEWS if shown[view.key] == "1"}
@@ -149,18 +182,70 @@ class ServicePages:
             if "satellite" in ticked and not self.state.satellite.on:
                 messages.append(("warning", SATELLITE_OFF))
         common: dict[str, Any] = {"title": SERVICE.title, "topic": "services", "related": SERVICE.back, "upload": template.picture}
+        listed = {"listed": " ".join(one.room.key for one in house.every)} if house else {}  # the rooms, in the order of their numbers
         if not service.id:
             return self.page("record.html", session, status, new=True, buttons=[SAVE], save=f"{SERVICE.path}/new", groups=groups,
-                             hidden={"template": template.key, **({"copy": copy.id, "copied": forms.digest(copy)} if copy else {})},
+                             hidden={"template": template.key, **listed, **({"copy": copy.id, "copied": self._seen_service(copy)} if copy else {})},
                              messages=messages, **common)
         path = path_of(service.ref)
         if used := catalog.used_by(service.ref):
             info.append(Fact("Used by the Menus", Cell(used[0].name, to=path_of(used[0].ref)).text, to=path_of(used[0].ref),
                              more=tuple(Cell(m.name, to=path_of(m.ref)) for m in used[1:])))
         groups += [self._cucm_group(service), self._phones_group(catalog, service, away)]
-        return self.page("record.html", session, status, save=f"{path}/save", digest=forms.digest(service), groups=groups,
+        return self.page("record.html", session, status, save=f"{path}/save", digest=self._seen_service(service), groups=groups, hidden=listed,
                          buttons=[SAVE, delete(f"{path}/delete"), Button("Copy", "copy", to=f"{SERVICE.path}/new?copy={service.id}"),
                                   add_new(f"{SERVICE.path}/new")], messages=messages, **common)
+
+    def _seen_service(self, service: Service) -> str:
+        """What a page shows of a service: a digest of what is saved, and for a house one of its rooms, which Home Assistant may change."""
+        house = self.state.rooms(service) if service.template == rooms.TEMPLATE else None
+        return f"{forms.digest(service)}.{forms.digest([one.room.key for one in house.every]) if house else ''}"
+
+    # ----- the service of one room ------------------------------------------------------------------------------------
+
+    def _every_room(self, catalog: Catalog, service: Service) -> dict[str, Offered]:
+        """What the field Room offers, by "4:1a2b3c4d": the id of the house, the key of the room."""
+        now, out = (service.fields.get("house"), service.fields.get("room")), {}
+        for house in sorted((one for one in catalog.services.values() if one.template == rooms.TEMPLATE), key=lambda one: one.name.casefold()):
+            found = self.state.rooms(house)
+            for one in found.every:
+                if not one.empty or (house.id, one.room.key) == now:
+                    out[f"{house.id}:{one.room.key}"] = Offered(house.id, one.room.key, one.room.name, f"{house.name}: {one.room.name}")
+            for room in found.gone:  # it may come back: the service that shows it can be saved
+                if (house.id, room.key) == now:
+                    name = room.name or room.changes.called
+                    out[f"{house.id}:{room.key}"] = Offered(house.id, room.key, name, f"{house.name}: {name} (deleted in Home Assistant)", False)
+        return out
+
+    @staticmethod
+    def _room_field(offered: Mapping[str, Offered]) -> Field:
+        return dataclasses.replace(ROOM, choices=(("", "-- Not Selected --"), *((key, room.words) for key, room in offered.items())))
+
+    def _room_row(self, catalog: Catalog, service: Service, typed: forms.Typed | None) -> tuple[Row, str]:
+        """(the field Room, what is to know of the room that the service shows)"""
+        offered = self._every_room(catalog, service)
+        now = f"{service.fields['house']}:{service.fields['room']}" if service.fields else ""
+        room, problem = offered.get(now), ""
+        if not offered:
+            problem = NO_ROOM
+        elif now and not room:
+            problem = ROOM_GONE
+        elif room and service.id and room.name != service.fields["called"]:
+            problem = (f"This room was called “{service.fields['called']}”, and is now “{room.name}”. The name of this service, here and in CUCM, "
+                       "does not change by itself.")
+        link = Cell("Edit Room", to=f"{SERVICE.path}/{room.house}/rooms/{room.key}") if room and room.there else None
+        return LinkRow(self._room_field(offered), typed.texts.get(ROOM.key, "") if typed else now if room else "",
+                       typed.errors.get(ROOM.key, "") if typed else "", link=link), problem
+
+    def _service_of_room(self, catalog: Catalog, key: str) -> Service:
+        """A new service that shows this room: its name is the room's, when no other service has it."""
+        new = Service(template=rooms.ONE_ROOM)
+        room = self._every_room(catalog, new).get(key)
+        if room is None:
+            return new
+        taken = {service.name.casefold() for service in catalog.services.values()}
+        name = next((name for name in (room.name, room.words[:LONGEST_TITLE].rstrip()) if name.casefold() not in taken), "")
+        return dataclasses.replace(new, name=name, fields=room.fields)
 
     async def service(self, request: Request) -> Response:
         session, refused = await self._guard(request, post=False)
@@ -207,6 +292,8 @@ class ServicePages:
             return self._service_page(session, catalog, self._copy_service(model), copy=model, messages=[
                 ("info", f"This is a copy of “{model.name}”, without its name and its phones.")])
         typed = forms.read([TEMPLATE], request.query_params)
+        if typed.values.get("template") == rooms.ONE_ROOM:  # with room=: the button Add Service of a room
+            return self._service_page(session, catalog, self._service_of_room(catalog, str(request.query_params.get("room"))))
         if typed.values:
             return self._service_page(session, catalog, Service(template=typed.values["template"]))
         return self.page("voiceapps/form.html", session, title="Add a New Service", topic="services", related=SERVICE.back, new=True,
@@ -247,7 +334,9 @@ class ServicePages:
                             copy: Service | None = None) -> Response:
         """`saved`: the service as it is; a new one has the id 0. `copy`: the service that it is a copy of."""
         template = TEMPLATES[saved.template]
-        typed = forms.read([*FIELDS, *template.fields], form, check=_rule)
+        offered = self._every_room(self.state.store.catalog(), saved) if template.key == rooms.ONE_ROOM else {}
+        own = {rooms.TEMPLATE: self._automatic_field(), rooms.ONE_ROOM: self._room_field(offered)}.get(template.key)
+        typed = forms.read([*FIELDS, *template.fields, *([own] if own else [])], form, check=_rule)
         if typed.absent or WHOLE not in form:
             return self._refuse(400, "The form is not complete.")
         if template.picture and not picture and not picture_error and not saved.picture:
@@ -262,26 +351,40 @@ class ServicePages:
         if template.key == "weather" and not any(values[view.key] for view in VIEWS):
             typed.errors[VIEWS[0].key] = NO_PAGE
         catalog = self.state.store.catalog()  # from here to the write, nothing else runs
+        seen, _dot, rooms_seen = str(form.get("copied" if copy else "digest")).partition(".")
         if saved.id:
             now = catalog.services.get(saved.id)
             if now is None:
                 return self._no_record(session, SERVICE, saved.id)
-            if form.get("digest") != forms.digest(now):
+            if seen != forms.digest(now):
                 return self._service_page(session, catalog, now, 409, messages=[
                     ("error", texts.changed_meanwhile("This service", now.set_by))])
         if copy:
             now = catalog.services.get(copy.id)
             if now is None:
                 return self._service_page(session, catalog, Service(template=saved.template), 409, messages=[self._copied_gone(SERVICE)])
-            if form.get("copied") != forms.digest(now):
+            if seen != forms.digest(now):
                 return self._service_page(session, catalog, self._copy_service(now), 409, copy=now, messages=[
                     ("error", texts.changed_meanwhile(f"“{now.name}”", now.set_by))])
-        if template.key == rooms.TEMPLATE:
-            values["rooms"] = rooms.with_rooms(saved, self._read_rooms(form, saved, typed)).fields["rooms"]
-            if typed.absent:
-                return self._refuse(400, "The form is not complete.")
         again: dict[str, Any] = {"typed": typed, "places": places, "away": form.getlist("remove-phone"), "sent": picture is not None,
                                  "copy": copy, "rooms_away": ticked(form, "remove-room")}
+        shown_away: list[str] = []
+        if template.key == rooms.TEMPLATE:
+            house = self.state.rooms(saved)
+            keys, gone_rooms = self._read_rooms(form, house, typed)
+            if (saved.id or copy) and rooms_seen != forms.digest([one.room.key for one in house.every]):
+                for number, key in enumerate(str(form.get("listed") or "").split(), start=1):
+                    if typed.texts.get(f"rooms.{key}.order") == str(number):  # nobody changed it: the room has the number of its place now
+                        del typed.texts[f"rooms.{key}.order"]
+                return self._service_page(session, catalog, saved, 409, messages=[("error", ROOMS_CHANGED)],
+                                          **{**again, "typed": dataclasses.replace(typed, errors={})})
+            if typed.absent:
+                return self._refuse(400, "The form is not complete.")
+            if not typed.errors:
+                values |= self._house_values(house, typed, keys, gone_rooms)
+            shown_away = [service.name for key in gone_rooms for service in shown_by(catalog, saved.id, key)] if saved.id else []
+        if template.key == rooms.ONE_ROOM and ROOM.key in typed.values:
+            values = offered[typed.values[ROOM.key]].fields
         if typed.errors or picture_error:
             return self._service_page(session, catalog, saved, 400, picture_error=picture_error, **again)
         if template.city and values["place"] is None:
@@ -289,6 +392,8 @@ class ServicePages:
         service = dataclasses.replace(saved, name=typed.values["name"], about=typed.values["about"], fields=values)
         gone = self._phones_to_remove(form, catalog, saved.ref) if saved.id else []
         more = "/rooms/new" if form.get("action") == "room" else ""  # the button Add Room
+        if template.key == rooms.TEMPLATE and (new := [id for id in typed.values[AUTOMATIC.key] if id not in rooms.followed(saved)]):
+            more = f"/automatic?{'&'.join(f'server={id}' for id in new)}"  # a server that is ticked now: the page of its rooms first
         if service == saved and saved.id and not picture and not gone:
             if more:
                 return self._redirect(path_of(saved.ref) + more)
@@ -305,8 +410,23 @@ class ServicePages:
             self.state.store.refuse(saved.ref, gone)
         log.info("%s %s the service %d (%s, %s)%s", session.userid, "changed" if saved.id else "added", id, service.name,
                  template.name, f", taken away from {', '.join(gone)}" if gone else "")
-        session.flash.append(("info", texts.UPDATED if saved.id else texts.ADDED))
+        session.flash += [("info", texts.UPDATED if saved.id else texts.ADDED),
+                          *(("warning", f"The service “{name}” showed a room that is removed now: its phones say that it no longer exists.")
+                            for name in sorted(set(shown_away)))]
         return self._redirect(f"{SERVICE.path}/{id}{more}")
+
+    def _house_values(self, house: Rooms, typed: forms.Typed, keys: list[str], away: set[str]) -> Mapping[str, Any]:
+        """What is saved of a house: its rooms, in their new order, without those that are ticked; and the servers that fill them, without
+        those that are not ticked any more. A mistake goes to typed.errors."""
+        ticked_now, service = typed.values[AUTOMATIC.key], house.service
+        if away or keys != [one.room.key for one in house.every]:
+            service = self._without(house, away, [*keys, *sorted(away)])
+        for server in (system.id for system in self.state.houses if system.id in house.automatic and system.id not in ticked_now):
+            if any(one.follows and not one.area and one.room.server == server for one in house.every):
+                typed.errors[AUTOMATIC.key] = texts.not_valid(AUTOMATIC.label, NOT_YET)
+                break
+            service = self.state.rooms(service).unfollow(server)
+        return {"rooms": [], **service.fields}
 
     async def _place(self, form: Any, saved: Service, typed: forms.Typed) -> tuple[Place | None, list[Place]]:
         """(the place of the city that was typed, those to choose from); a mistake goes to typed.errors."""
@@ -344,4 +464,4 @@ def _rule(field: Field, value: Any) -> str | None:
 
 def used(template: Template) -> tuple[Field, ...]:
     """For the online help: every field of a template."""
-    return (*((PICTURE,) if template.picture else ()), *template.fields)
+    return (*((PICTURE,) if template.picture else ()), *template.fields, *((ROOM_IN_HELP,) if template.key == rooms.ONE_ROOM else ()))

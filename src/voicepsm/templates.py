@@ -86,6 +86,7 @@ TEMPLATES = {t.key: t for t in (
         ("Satellite Picture Settings", (AROUND,)),
     )),
     Template(rooms.TEMPLATE, "Home Assistant", "The rooms of a house, with their scenes and their devices", ()),
+    Template(rooms.ONE_ROOM, "Home Assistant Room", "One room of a house, for a phone that may open no other", ()),
     Template("text", "Text", "A few lines of text", (("Text Settings", (
         Field("text", "Text", "pem", required=True, longest=LONGEST_TEXT,
               help=f"What the phones show, {LONGEST_TEXT} characters at most. The phone cuts the lines that are too long for its "

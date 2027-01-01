@@ -36,7 +36,7 @@ def serve(config: Config) -> int:
 
     state = State(config, Store(config.database), VoiceApps(APP))
     # Apache writes the log of the requests, and it alone reaches the socket.
-    uvicorn.Server(uvicorn.Config(create_app(state, Views(state)), uds=config.listen_socket, proxy_headers=False,
+    uvicorn.Server(uvicorn.Config(create_app(state, Views(state)), uds=config.listen_socket, proxy_headers=False, ws="none",
                                   server_header=False, access_log=False, log_config=None, timeout_keep_alive=75,
                                   timeout_graceful_shutdown=25)).run()
     return 0
@@ -85,7 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.command == "serve" else logging.ERROR,
                         format="%(levelname)s %(name)s: %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # it writes a line for each question to Voice Apps
+    for name in ("httpx", "websockets"):  # a line for each question to Voice Apps, for each connection to Home Assistant
+        logging.getLogger(name).setLevel(logging.WARNING)
     try:
         config = load(args.config)
         refuse_root(config)

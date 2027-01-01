@@ -3,7 +3,8 @@
     GET /ui/about            the page after the login
     System > Settings        web/settings.py
     Services > Menus         web/menus.py
-    Services > Services      web/services.py, and web/cucm.py for the service in CUCM, web/rooms.py for the rooms of a house
+    Services > Services      web/services.py, and web/cucm.py for the service in CUCM, web/rooms.py for the rooms of a house,
+                             web/automatic.py for those that Home Assistant fills
     Device > Phones          web/phones.py
     Device > Phone Models    web/phones.py
 
@@ -36,7 +37,8 @@ from voicepsm.phone.xml import MAX_ENTRIES, MAX_RICH_ENTRIES
 from voicepsm.rooms import MOST_ROOMS
 from voicepsm.server import APP
 from voicepsm.templates import TEMPLATES
-from voicepsm.web import menus, phones, rooms, services, settings
+from voicepsm.web import automatic, menus, phones, rooms, services, settings
+from voicepsm.web.automatic import AutomaticPages
 from voicepsm.web.common import MENU, PICTURE, SERVICE, Shared
 from voicepsm.web.cucm import CucmPages
 from voicepsm.web.menus import MenuPages
@@ -71,7 +73,7 @@ def system() -> str:
         return f"{platform.system()} {platform.release()}"
 
 
-class Views(MenuPages, ServicePages, RoomPages, CucmPages, PhonePages, SettingsPages, Shared, PageKit, CommonPages):
+class Views(MenuPages, ServicePages, RoomPages, AutomaticPages, CucmPages, PhonePages, SettingsPages, Shared, PageKit, CommonPages):
     help = Help("PSM Administration Online Help", (  # each topic is a template: templates/help/<id>.html
         Section("PSM Administration Overview", (Topic("overview", "PSM Administration Overview"),)),
         Section("System Menu", (Topic("settings", "Settings"),)),
@@ -88,7 +90,8 @@ class Views(MenuPages, ServicePages, RoomPages, CucmPages, PhonePages, SettingsP
     def routes(self) -> list[Route]:
         # shared_routes() first: "/menus/delete" is not a menu.
         return [*self.common_routes(), *self.page_routes(), Route("/ui/about", self.about), *self.shared_routes(),
-                *self.menu_routes(), *self.service_routes(), *self.room_routes(), *self.cucm_routes(), *self.phone_routes(), *self.settings_routes()]
+                *self.menu_routes(), *self.service_routes(), *self.room_routes(), *self.automatic_routes(), *self.cucm_routes(),
+                *self.phone_routes(), *self.settings_routes()]
 
     def menus(self, session: Session) -> list[Menu]:
         """The menus. PageKit adds Help at the end."""
@@ -104,7 +107,7 @@ class Views(MenuPages, ServicePages, RoomPages, CucmPages, PhonePages, SettingsP
         """What the topics use: the fields, which hold their own descriptions, and the limits."""
         return {"settings": settings.GROUPS, "menu": menus.FIELDS, "service": services.FIELDS, "picture": PICTURE,
                 "templates": [(t, services.used(t)) for t in TEMPLATES.values()], "most": MAX_ENTRIES,
-                "most_rich": MAX_RICH_ENTRIES, "room": rooms.IN_HELP, "line": rooms.LINE_FIELDS, "parts": rooms.PARTS,
+                "most_rich": MAX_RICH_ENTRIES, "room": rooms.IN_HELP, "automatic": [automatic.IN_HELP], "line": rooms.LINE_FIELDS, "parts": rooms.PARTS,
                 "most_rooms": MOST_ROOMS}
 
     def _https(self, request: Request) -> bool:

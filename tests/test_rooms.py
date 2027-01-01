@@ -8,7 +8,7 @@ from voiceapps_client.reading import read
 
 from voicepsm import rooms
 from voicepsm.rooms import Entity, Line, Room
-from voicepsm.web.rooms import DEVICES, NO_SERVER, PARTS, SCENES
+from voicepsm.web.rooms import DEVICES, NO_SERVER, PARTS, SCENES, short
 
 PAGE = "/ui/services/1"
 ROOM = f"{PAGE}/rooms/aaaa1111"
@@ -16,6 +16,16 @@ ROOM = f"{PAGE}/rooms/aaaa1111"
 
 def saved(state):
     return rooms.rooms_of(state.store.catalog().services[1])
+
+
+def at(part, number, **fields):
+    """What is typed in a line of the living room."""
+    return {f"{part}_{names(part, number)[0]}_{key}": value for key, value in fields.items()}
+
+
+def names(part, *numbers):
+    """The lines of the living room, as the names of the fields have them."""
+    return [short(getattr(LIVING, part)[number - 1].id) for number in numbers]
 
 
 def table(page, name):
@@ -35,7 +45,7 @@ def table(page, name):
 
 def test_a_house_from_its_template_to_its_first_lines(browser, state, assistant):
     page = read(browser.get("/ui/services/new?template=home-assistant"))
-    assert list(page.groups) == ["Service Information", "Rooms"] and "No room yet." in page.groups["Rooms"].text
+    assert list(page.groups) == ["Service Information", "Home Assistant Settings", "Rooms"] and "No room yet." in page.groups["Rooms"].text
     answer = page.press(browser, "Add Room", headers=ORIGIN, name="Maison")  # saves the service first
     assert answer.status_code == 303 and saved(state) == ()
     page = read(browser.get("/ui/services/1/rooms/new"))
@@ -47,7 +57,7 @@ def test_a_house_from_its_template_to_its_first_lines(browser, state, assistant)
     (room,) = saved(state)
     assert (room.name, room.icon, room.server) == ("Living Room", "living", state.houses[0].id) and len(room.key) == 8
     page = read(browser.get(f"{PAGE}/rooms/{room.key}"))
-    assert page.toolbar == ["Save", "Delete", "Copy", "Add New"] and "No scene yet." in page.groups["Scenes"].text
+    assert page.toolbar == ["Save", "Delete", "Copy", "Add New", "Add Service"] and "No scene yet." in page.groups["Scenes"].text
 
     assert page.press(browser, "Add Scenes", headers=ORIGIN).status_code == 303  # saves the room first
     page = read(browser.get(f"{PAGE}/rooms/{room.key}/scenes"))
@@ -119,7 +129,7 @@ def test_a_light_alone_is_not_a_list_of_scenes(browser, state, home):
     page = read(browser.get(f"{PAGE}/rooms/bbbb2222/scenes"))
     page.press(browser, "Add Selected", headers=ORIGIN, tick=["light.living"])
     assert "needs a scene too" in read(browser.get(f"{PAGE}/rooms/bbbb2222/scenes")).status[0][1]
-    answer = read(browser.get(ROOM)).press(browser, "Save", headers=ORIGIN, remove_scenes=["1", "2"])
+    answer = read(browser.get(ROOM)).press(browser, "Save", headers=ORIGIN, remove_scenes=names("scenes", 1, 2))
     assert answer.status_code == 400 and "needs a scene too" in answer.status[0][1] and saved(state)[0].scenes == LIVING.scenes
 
 
@@ -159,8 +169,9 @@ def test_what_is_wrong_now_is_shown(browser, state, home, assistant):
 
 def test_lines_change_move_and_go(browser, state, home):
     page = read(browser.get(ROOM))
-    answer = page.press(browser, "Save", headers=ORIGIN, icon="office", devices_5_order="1", devices_1_text="Lustre", devices_3_press="switch",
-                        devices_2_icon="bulb", remove_devices=["4"], scenes_3_order="1", remove_scenes=["1"])
+    answer = page.press(browser, "Save", headers=ORIGIN, icon="office", **at("devices", 5, order="1"), **at("devices", 1, text="Lustre"),
+                        **at("devices", 3, press="switch"), **at("devices", 2, icon="bulb"), remove_devices=names("devices", 4),
+                        **at("scenes", 3, order="1"), remove_scenes=names("scenes", 1))
     assert answer.status_code == 303
     room = saved(state)[0]
     assert room.icon == "office" and [line.text for line in room.devices] == ["Température", "Lustre", "Lampadaire", "Télé"]
@@ -174,10 +185,11 @@ def test_lines_change_move_and_go(browser, state, home):
 
 def test_what_is_refused_in_a_room(browser, state, home):
     page = read(browser.get(ROOM))
-    answer = page.press(browser, "Save", headers=ORIGIN, name="cuisine", devices_1_text="", devices_2_order="x", remove_devices=["2"])
-    assert answer.status_code == 400 and set(answer.problems) == {"name", "devices-1-text"}  # not of the line that goes away
+    answer = page.press(browser, "Save", headers=ORIGIN, name="cuisine", **at("devices", 1, text=""), **at("devices", 2, order="x"),
+                        remove_devices=names("devices", 2))
+    assert answer.status_code == 400 and set(answer.problems) == {"name", f"devices-{names('devices', 1)[0]}-text"}  # not of the line that goes away
     assert "must be unique" in answer.problems["name"] and table(answer, "Devices")[1][0] == "x"
-    assert answer.press(browser, "Save", headers=ORIGIN, name="Salle", devices_1_text="Lustre").status_code == 303
+    assert answer.press(browser, "Save", headers=ORIGIN, name="Salle", **at("devices", 1, text="Lustre")).status_code == 303
     answer = page.press(browser, "Save", headers={**ORIGIN})  # the same form twice
     assert answer.status_code == 303
     old = read(browser.get(ROOM))
@@ -221,14 +233,14 @@ def test_the_room_that_was_copied_is_no_longer_there(browser, state, home):
 
 def test_the_rooms_on_the_page_of_their_service(browser, state, home):
     page = read(browser.get(PAGE))
-    assert list(page.groups)[:3] == ["Service Information", "Rooms", "CUCM Service"]
-    assert table(page, "Rooms") == [["1", "Salon", "3", "5", "Home", ""], ["2", "Cuisine", "0", "1", "Home", ""]]
+    assert list(page.groups)[:4] == ["Service Information", "Home Assistant Settings", "Rooms", "CUCM Service"]
+    assert table(page, "Rooms") == [["1", "Salon", "3", "5", "", "Hand", "Home", ""], ["2", "Cuisine", "0", "1", "", "Hand", "Home", ""]]
     assert page.link("Salon").endswith(ROOM)
-    assert page.press(browser, "Save", headers=ORIGIN, rooms_2_order="1").status_code == 303
+    assert page.press(browser, "Save", headers=ORIGIN, rooms_bbbb2222_order="1").status_code == 303
     assert [room.name for room in saved(state)] == ["Cuisine", "Salon"]
-    answer = read(browser.get(PAGE)).press(browser, "Save", headers=ORIGIN, rooms_1_order="x", remove_room=["2"])
-    assert answer.status_code == 400 and set(answer.problems) == {"rooms-1-order"} and "Room 1: Order" in answer.status[0][1]
-    assert answer.press(browser, "Save", headers=ORIGIN, rooms_1_order="1").status_code == 303
+    answer = read(browser.get(PAGE)).press(browser, "Save", headers=ORIGIN, rooms_bbbb2222_order="x", remove_room=["aaaa1111"])
+    assert answer.status_code == 400 and set(answer.problems) == {"rooms-bbbb2222-order"} and "Room 1: Order" in answer.status[0][1]
+    assert answer.press(browser, "Save", headers=ORIGIN, rooms_bbbb2222_order="1").status_code == 303
     assert [room.name for room in saved(state)] == ["Cuisine"]
     answer = read(browser.get(PAGE)).press(browser, "Add Room", headers=ORIGIN)
     assert answer.status_code == 303 and read(browser.get(PAGE)).status == [("info", "Status: Ready")]  # nothing to say: nothing changed
@@ -237,7 +249,7 @@ def test_the_rooms_on_the_page_of_their_service(browser, state, home):
 def test_a_copy_of_the_service_has_its_rooms(browser, state, home):
     page = read(browser.get(PAGE)).press(browser, "Copy")
     assert [row[1] for row in table(page, "Rooms")] == ["Salon", "Cuisine"]
-    assert page.press(browser, "Save", headers=ORIGIN, name="Copie", remove_room=["2"]).status_code == 303
+    assert page.press(browser, "Save", headers=ORIGIN, name="Copie", remove_room=["bbbb2222"]).status_code == 303
     copy = state.store.catalog().services[2]
     assert [room.name for room in rooms.rooms_of(copy)] == ["Salon"] and len(saved(state)) == 2
 
@@ -249,7 +261,7 @@ def test_a_question_before_the_house_is_on_every_phone(browser, home):
 
 def test_without_a_server(browser, state, home, fake):
     home(replace(LIVING, server="gone"), replace(KITCHEN, scenes=(), devices=()))
-    assert table(read(browser.get(PAGE)), "Rooms")[0][4] == "deleted in Voice Apps"
+    assert table(read(browser.get(PAGE)), "Rooms")[0][6] == "deleted in Voice Apps"
     page = read(browser.get(ROOM))
     assert "was deleted in Voice Apps" in page.status[0][1]
     assert page.press(browser, "Save", headers=ORIGIN).status_code == 303  # the only server takes its place

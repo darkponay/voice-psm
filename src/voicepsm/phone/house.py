@@ -5,6 +5,10 @@
     GET /phone/service/<id>?name=SEP...&room=1a2b3c4d&show=scenes     its scenes
     ...&press=<key>                                                   the same list, after the press on one of its lines
 
+A service of the template "home-assistant-room" shows one room of a house, and nothing else of it: the same addresses, without room=.
+The room is the one that is chosen on the page of the service. What a phone asks for never changes it, as nothing but the number of the
+service was checked before.
+
 A line that acts has a key, which is good once, and only in the last list that the phone received. A phone that asks twice for the same
 address, or goes back to one, does not switch anything a second time: it receives the list. The address never names a thing of Home
 Assistant.
@@ -12,7 +16,8 @@ Assistant.
 After each page, the cursor of a phone is on the first line. Where this line acts, a second press that comes too soon is not obeyed.
 
 The rooms are kept by the phone. The other lists are already expired, as they are true at one moment only; so the softkey "Back" of the
-scenes asks for the room again, and the one of a room is the phone's own "Exit", which shows the rooms.
+scenes asks for the room again, and the one of a room is the phone's own "Exit", which shows the rooms. A room that has scenes and no
+device is its list of scenes.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ import re
 import secrets
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -39,17 +44,18 @@ from voicepsm.phone import xml
 from voicepsm.phone.answers import FIRST, LAST, SECOND, Asked, answer, message
 from voicepsm.phone.xml import Item, SoftKey
 from voicepsm.rooms import (
+    ALL_LIGHTS,
     NOTHING,
+    ONE_ROOM,
     START,
     SWITCH_OFF,
     Entity,
     Line,
     Room,
     States,
+    TEMPLATE,
     active,
     ordinary,
-    room_of,
-    rooms_of,
 )
 from voicepsm.store import Service
 
@@ -64,6 +70,25 @@ MARKS = {icons.ON: "[x] ", icons.ACTIVE: "[x] ", icons.OFF: "[  ] ", icons.LOST:
 WITH_NAME = ("on", "off", "started", "maybe_started", "unsure", "in_part", "lost", "unsafe")  # the others speak of the whole server
 LONGEST_VALUE = 40  # characters of what a sensor says
 NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Opened:
+    """What a phone looks at."""
+
+    service: Service
+    room: Room
+    scenes: bool  # the scenes of the room?
+    alone: bool  # does the service show this room only?
+
+    @property
+    def of(self) -> tuple[int, str, bool]:
+        return self.service.id, self.room.key, self.scenes
+
+    def address(self, asked: Asked, scenes: bool, **more: str) -> str:
+        """Of this room, or of its scenes."""
+        return asked.url(f"service/{self.service.id}", **({} if self.alone else {"room": self.room.key}),
+                         **({"show": "scenes"} if scenes else {}), **more)
 
 
 @dataclass
@@ -111,39 +136,46 @@ class House:
         head = request.method == "HEAD"  # it shows nothing: no key is given, and nothing is done
         if head and press is not None:
             return PlainTextResponse("a press is a GET", 405, headers={"Allow": "GET"})
-        rooms = rooms_of(service)
-        room = room_of(service, asking.get("room", ""))
-        if not rooms:
-            return message(asked.words, "no_rooms", asked.said(service.name))
-        if room is None:
-            return self._rooms(asked, service, rooms)
-        scenes = bool(room.scenes) and asking.get("show") == "scenes"
-        of = (service.id, room.key, scenes)
+        if service.template == ONE_ROOM:
+            house = asked.catalog.services.get(service.fields["house"])
+            found = self.state.rooms(house, asked.words).get(service.fields["room"]) if house and house.template == TEMPLATE else None
+            if found is None:
+                log.info("%s asked for the service %d, whose room no longer exists", asked.phone.name, service.id)
+                return message(asked.words, "gone")
+            room = found.room
+        else:
+            rooms = self.state.rooms(service, asked.words).shown
+            room = next((one for one in rooms if one.key == asking.get("room")), None)
+            if not rooms:
+                return message(asked.words, "no_rooms", asked.said(service.name))
+            if room is None:
+                return self._rooms(asked, service, rooms)
+        opened = Opened(service, room, bool(room.scenes) and (asking.get("show") == "scenes" or not room.devices), service.template == ONE_ROOM)
         if press is None:
-            return await self._list(asked, service, room, scenes, shown=not head)
+            return await self._list(asked, opened, shown=not head)
         given = self._given.get(asked.phone.name)
-        order = given.orders.get(press) if given and given.of == of else None
-        line = next((one for one in (room.scenes if scenes else room.devices) if order and one.entity == order.line.entity), None)
+        order = given.orders.get(press) if given and given.of == opened.of else None
+        line = next((one for one in (room.scenes if opened.scenes else room.devices) if order and one.id == order.line.id), None)
         if order is None or line is None or line.press != order.line.press:
             log.info("%s pressed a line of a list that is no longer the last one: nothing was sent", asked.phone.name)
-            return await self._list(asked, service, room, scenes, said="press_again")
+            return await self._list(asked, opened, said="press_again")
         if order.answer is None:
             if order.first and time.monotonic() - given.at < TOO_SOON_SECONDS:
                 log.info("%s pressed the first line too soon after its list: nothing was sent", asked.phone.name)
-                return await self._list(asked, service, room, scenes, said="press_again", at=given.at)
-            order.answer = asyncio.create_task(self._press(asked, service, room, scenes, line, order.wanted))
+                return await self._list(asked, opened, said="press_again", at=given.at)
+            order.answer = asyncio.create_task(self._press(asked, opened, line, order.wanted))
         return await asyncio.shield(order.answer)  # while it runs: the same one for a phone that asks twice, or that gave up
 
     # ----- a press ----------------------------------------------------------------------------------------------------
 
-    async def _press(self, asked: Asked, service: Service, room: Room, scenes: bool, line: Line, wanted: str) -> Response:
-        system = self._system(room)
+    async def _press(self, asked: Asked, opened: Opened, line: Line, wanted: str) -> Response:
+        system = self._system(opened.room)
         done = await self.state.house.press(system, line, wanted) if system else Done("no_server")
-        log.info("%s, room “%s”: %s %s: %s", asked.phone.name, room.name, wanted, line.entity, done.what)
+        log.info("%s, room “%s”: %s %s: %s", asked.phone.name, opened.room.name, wanted, ", ".join(line.lights) or line.entity, done.what)
         said = asked.words["done" if done.what == icons.OFF and line.press == SWITCH_OFF else done.what]
         if done.what in WITH_NAME:
             said = _about(asked.said(line.text), asked.words["colon"], said, xml.LONGEST_TITLE)
-        return self._answer(asked, service, room, scenes, done.states, said)
+        return self._answer(asked, opened, done.states, said)
 
     # ----- the pages --------------------------------------------------------------------------------------------------
 
@@ -156,13 +188,12 @@ class House:
         return answer(self._menu(asked, asked.said(service.name), prompt, items, [icons.key_of(room.icon, "", model.icon_side)
                                                                                for room in rooms], keys))
 
-    async def _list(self, asked: Asked, service: Service, room: Room, scenes: bool, *, said: str = "", at: float | None = None,
-                    shown: bool = True) -> Response:
+    async def _list(self, asked: Asked, opened: Opened, *, said: str = "", at: float | None = None, shown: bool = True) -> Response:
         """The lines of a room, as they are now. `said`: a word for the bottom of the page."""
-        states, problem = await self._states(room)
+        states, problem = await self._states(opened.room)
         said = problem or said
         line = asked.words[said] if said else "" if asked.model.one_line else f"Home Assistant, {asked.hour(datetime.now(UTC))}"
-        return self._answer(asked, service, room, scenes, states, line, at, shown=shown)
+        return self._answer(asked, opened, states, line, at, shown=shown)
 
     async def _states(self, room: Room) -> tuple[States | None, str]:
         """And a word when there are none."""
@@ -178,41 +209,40 @@ class House:
         system = self.state.settings.system(room.server)
         return system if system and system.kind == HOME_ASSISTANT else None
 
-    def _answer(self, asked: Asked, service: Service, room: Room, scenes: bool, states: States | None, prompt: str,
-                at: float | None = None, *, shown: bool = True) -> Response:
+    def _answer(self, asked: Asked, opened: Opened, states: States | None, prompt: str, at: float | None = None, *,
+                shown: bool = True) -> Response:
         """The page of a list. Its keys take the place of those that the phone had, if it is `shown` and if the phone did not ask for
         another list since: a slow answer comes when the phone shows something else. `at`: when the phone received the list before this
         one, if a press on the first line has to wait from then."""
         words, colon = asked.words, asked.words["colon"]
-        path, here = f"service/{service.id}", {"room": room.key, **({"show": "scenes"} if scenes else {})}
+        room, scenes = opened.room, opened.scenes
         lines = self._scenes(asked, room, states) if scenes else self._devices(asked, room, states)
+        leave = SoftKey(words["exit" if opened.alone else "back"], "SoftKey:Exit", FIRST)
         if not lines:
-            return message(words, "no_lines", asked.said(room.name), keys=[SoftKey(words["back"], "SoftKey:Exit", FIRST)])
+            return message(words, "no_lines", asked.said(room.name), keys=[leave])
         orders: dict[str, Order] = {}
         items = []
         for number, one in enumerate(lines):
-            more = dict(here)
-            if one.line is None:
-                more["show"] = "scenes"
-            elif one.wanted and shown:
+            address = opened.address(asked, scenes or one.line is None)
+            if one.line and one.wanted and shown:
                 key = secrets.token_hex(6)
-                orders[key], more["press"] = Order(one.line, one.wanted, number == 0), key
+                orders[key], address = Order(one.line, one.wanted, number == 0), opened.address(asked, scenes, press=key)
             mark = "" if asked.model.state_icons else MARKS.get(one.state, "")
             text = f"{mark}{one.text}"
-            items.append(Item(_about(text, colon, one.value, xml.LONGEST_NAME) if one.value else text, asked.url(path, **more)))
+            items.append(Item(_about(text, colon, one.value, xml.LONGEST_NAME) if one.value else text, address))
         last = self._given.get(asked.phone.name)
         if shown and (last is None or last.number <= asked.number):
-            self._given[asked.phone.name] = Given((service.id, room.key, scenes), time.monotonic() if at is None else at, asked.number,
-                                                  orders)
+            self._given[asked.phone.name] = Given(opened.of, time.monotonic() if at is None else at, asked.number, orders)
         side = asked.model.icon_side
         drawn = [icons.key_of(one.icon, one.state, side) for one in lines]
         if len(set(drawn)) > xml.MAX_ICONS:
             drawn = [icons.key_of(one.plain_icon, one.state, side) for one in lines]
-        back = asked.url(path, room=room.key) if scenes else "SoftKey:Exit"
-        update, leave = (LAST, SECOND) if asked.model.two_keys else (SECOND, LAST)
+        if scenes and room.devices:
+            leave = SoftKey(words["back"], opened.address(asked, False), FIRST)
+        update, last = (LAST, SECOND) if asked.model.two_keys else (SECOND, LAST)
         title = _about(asked.said(room.name), colon, words["scenes_of"], xml.LONGEST_TITLE) if scenes else asked.said(room.name)
-        keys = [SoftKey(words["select"], "SoftKey:Select", FIRST), SoftKey(words["update"], asked.url(path, **here), update),
-                SoftKey(words["back"], back, leave)]
+        keys = [SoftKey(words["select"], "SoftKey:Select", FIRST), SoftKey(words["update"], opened.address(asked, scenes), update),
+                replace(leave, position=last)]
         return answer(self._menu(asked, title, prompt, items, drawn, sorted(keys, key=lambda key: key.position)), kept=False)
 
     def _menu(self, asked: Asked, title: str, prompt: str, items: Sequence[Item], drawn: Sequence[str],
@@ -243,6 +273,11 @@ class House:
         shown = []
         for line in room.scenes:
             entity = (states or {}).get(line.entity)
+            if line.entity == ALL_LIGHTS:
+                there = any(id in (states or {}) and states[id].answers for id in line.lights)
+                shown.append(Shown(asked.said(line.text), line.icon, "" if there else icons.LOST, ordinary(line), line=line,
+                                   wanted=icons.OFF if there else ""))
+                continue
             if entity is None or not entity.answers:
                 shown.append(Shown(asked.said(line.text), line.icon, icons.LOST, ordinary(line), line=line))
                 continue

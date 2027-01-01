@@ -154,7 +154,7 @@ class PhoneViews:
             return self._menu(asked, record, as_list="list" in request.query_params)
         if record.template == "weather":
             return await self._weather(asked, record, request)
-        if record.template == rooms.TEMPLATE:
+        if record.template in (rooms.TEMPLATE, rooms.ONE_ROOM):
             return await self.house.page(asked, record, request)
         return self._service(asked, record)
 

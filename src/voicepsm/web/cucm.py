@@ -23,7 +23,7 @@ from voiceapps_client.pages import Button
 
 from voicepsm.cucm.axl import AxlError
 from voicepsm.cucm.services import Changed, InCucm, Unsure, ascii_name, service_name
-from voicepsm.rooms import TEMPLATE
+from voicepsm.rooms import ONE_ROOM, TEMPLATE
 from voicepsm.store import Service
 from voicepsm.web import rooms
 from voicepsm.web.common import ON_EVERY_PHONE, SERVICE, path_of, shortened, words_of
@@ -35,6 +35,7 @@ PUBLISH = "Publish to CUCM"
 UPDATE = "Update in CUCM"
 DELETE = "Delete from CUCM"
 LEGEND = "Service in CUCM"
+ON_EVERY = {TEMPLATE: rooms.EVERYWHERE, ONE_ROOM: rooms.EVERYWHERE_ROOM}  # what the question of Publish to CUCM says too
 
 BUSY = "CUCM takes long to answer. PSM goes on: open this page again in a moment to see the result."
 NOTHING = "Nothing was written in CUCM."
@@ -148,7 +149,7 @@ class CucmPages:
                 Fact("Service Name", name), *([Fact("ASCII Service Name", plain)] if plain != name else []),
                 Fact("Service URL", self.state.cucm.url(service.id), fixed=True),
                 Fact("Service Category", "XML Service"), Fact("Service Type", "Standard IP Phone Service"), Fact("Enable", "Yes"),
-                Row(EVERYWHERE, "0")], {}, [("warning", rooms.EVERYWHERE)] if service.template == TEMPLATE else None)
+                Row(EVERYWHERE, "0")], {}, [("warning", ON_EVERY[service.template])] if service.template in ON_EVERY else None)
 
     async def ask_update(self, request: Request) -> Response:
         session, service, refused = await self._asked(request)

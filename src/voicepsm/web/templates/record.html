@@ -1,7 +1,7 @@
 {% extends "voiceapps/form.html" %}
-{#- The page of a menu, of a service, of a room or of a phone: the kit's groups, with four things that it does not have (web/common.py):
-    a file to upload (File), a text of several lines in the letters of the page (Text), an icon of the phones (IconRow, IconCell), and a
-    small table whose cells are fields (Table). Its last field, "whole", says that the page was all there when its form was sent. -#}
+{#- The page of a menu, of a service, of a room or of a phone: the kit's groups, with five things that it does not have (web/common.py):
+    a file to upload (File), a text of several lines in the letters of the page (Text), an icon of the phones (IconRow, IconCell), a link
+    after a field (LinkRow), and a small table whose cells are fields (Table). Its last field, "whole", says that the page was all there when its form was sent. -#}
 {% macro problem(row) -%}
 {% if row.error %}<div class="problems" id="{{ row.field.name }}-problem">{{ row.error }}</div>{% endif %}
 {%- endmacro %}
@@ -49,6 +49,11 @@ form="pageform"{% if row.star %} aria-required="true"{% endif %}{% if row.error 
       <td><label for="{{ row.field.name }}">{{ row.field.label }}</label>{{ kit.star(row) }}</td>
       <td>{{ icon(row.picture) }} {{ kit.input(row) }}{{ problem(row) }}</td>
     </tr>
+{%- elif row.link is defined %}
+    <tr>
+      <td><label for="{{ row.field.name }}">{{ row.field.label }}</label>{{ kit.star(row) }}</td>
+      <td>{{ kit.input(row) }}{% if row.link %} {{ kit.value(row.link) }}{% endif %}{{ problem(row) }}</td>
+    </tr>
 {%- elif row.field is defined %}{{ kit.field_row(row) }}{% else %}{{ kit.fact_row(row) }}{% endif %}
 {%- endmacro %}
 
@@ -80,7 +85,7 @@ form="pageform"{% if row.star %} aria-required="true"{% endif %}{% if row.error 
 {% block groups %}
 {%- for group in groups %}
 {%- if group.cells is defined %}{{ table(group) }}
-{%- elif group.rows|selectattr("accept", "defined")|list or group.rows|selectattr("lines", "defined")|list or group.rows|selectattr("picture", "defined")|list %}
+{%- elif group.rows|selectattr("accept", "defined")|list or group.rows|selectattr("lines", "defined")|list or group.rows|selectattr("picture", "defined")|list or group.rows|selectattr("link", "defined")|list %}
 <fieldset>
   <legend role="heading" aria-level="3">{{ group.legend }}</legend>
   <table class="content-form" role="presentation">

@@ -1,22 +1,50 @@
 <h2>Rooms of a House</h2>
 {%- import "voiceapps/fields.html" as kit with context %}
 <p>A service made from the template “Home Assistant” puts a house on the phones: first its rooms; in a room, the line <b>Scenes</b>,
-then the devices. A press on a scene starts it, and a press on a device switches it on or off. The same service can have rooms of
-several Home Assistant servers. One service is enough for the house: only this one is published to CUCM.</p>
+then the devices. A press on a scene starts it, and a press on a device switches it on or off. Home Assistant fills the rooms, or you do
+it by hand. The same service can have rooms of several Home Assistant servers. One service is enough for the house: only this one is
+published to CUCM.</p>
 
 <h3>To add a house</h3>
 <ol>
   <li>In Voice Apps Administration, System > <a href="{{ apps_help }}/systems">Connected Systems</a>, add the Home Assistant server,
     with the token of a user who is not an administrator of Home Assistant.</li>
-  <li>Here, Services > Services, <b>Add New</b>, choose “Home Assistant”, then <b>Next</b>. Type a name such as “House”, then
+  <li>Here, Services > Services, <b>Add New</b>, choose “Home Assistant”, then <b>Next</b>. Type a name such as “House”, tick the server
+    in <b>Automatic Rooms</b>, then <b>Save</b>.</li>
+  <li>PSM shows the rooms of this server, and what each one will have. In <b>Show</b>, untick those that the phones must not have, then
     <b>Save</b>.</li>
-  <li><b>Add Room</b>: type its name, choose its icon and its server, then <b>Save</b>.</li>
-  <li><b>Add Scenes</b>, then <b>Add Devices</b>: tick what the phones may use, then <b>Add Selected</b>.</li>
-  <li>Back on the page of the service, <b>Publish to CUCM</b>, then subscribe the phones in CUCM.</li>
+  <li>Open the rooms that have a number in <b>To Check</b>, and tick what the phones may have too.</li>
+  <li>On the page of the service, <b>Publish to CUCM</b>, then subscribe the phones in CUCM.</li>
 </ol>
+<p>Without Home Assistant to fill it: <b>Add Room</b>, type its name, choose its icon and its server, then <b>Save</b>; then <b>Add
+Scenes</b> and <b>Add Devices</b>.</p>
 <p><b>Add Room</b>, <b>Add Scenes</b> and <b>Add Devices</b> save the page that they are on first. A service has {{ most_rooms }} rooms at
 most; a room has {% for part in parts %}{{ part.most }} {{ part.names|lower }}{% if not loop.last %} and {% endif %}{% endfor %} at most:
 a phone shows no more lines.</p>
+
+<h3>Home Assistant Settings</h3>
+{{ kit.descriptions(automatic) }}
+<dl>
+  <dt>Read from Home Assistant</dt>
+  <dd>When PSM read the rooms the last time. It does it every minute; <b>Refresh</b> does it now. When Home Assistant does not answer,
+    the phones keep the rooms as they were, and Last Answer says why.</dd>
+  <dt>What comes by itself</dt>
+  <dd>The scenes of the room that only control its lights, then “All off”, one line that switches off all its lights; the groups of
+    lights, the lights, the temperature and the humidity of the room, also hidden when they are chosen for it in Home Assistant.
+    Nothing else that is hidden or disabled there, or in none of its areas: the page of the service says how many scenes and lights are in
+    none.</dd>
+  <dt>What you change</dt>
+  <dd>It stays, and Home Assistant goes on with the rest. An empty name or an empty text comes back to the one of Home Assistant. A line
+    or a room that you remove does not come back by itself: Add Scenes, Add Devices or Add Room does it.</dd>
+  <dt>A room that is deleted in Home Assistant</dt>
+  <dd>It leaves the phones. What you changed in it is kept, for the day it comes back.</dd>
+</dl>
+
+<h3>To Check</h3>
+<p>What is in the room in Home Assistant and not on the phones, with the reason: a switch, a fan or a toggle, which may be a gate or a
+heater; a scene or a group that also controls another room or something else than lights; a scene that does not say what it controls. Tick
+what the phones may have, then Save. A switch is added with “Nothing”: choose “Switch On or Off” if the phones may switch it. When a scene
+later controls more than it did, it comes back here. What has no check box is never started by the phones.</p>
 
 <h3>Room Information</h3>
 {{ kit.descriptions(room) }}
@@ -50,6 +78,11 @@ that it is the active one. Home Assistant only knows it for the scenes of Philip
 and no more.</p>
 <p>After each page, the first line of the phone is selected. When this line controls something, a press that comes less than two
 seconds after the page is not obeyed: the phone says “Press again”.</p>
+
+<h3>A phone for one room</h3>
+<p>On the page of a room, <b>Add Service</b> makes a service of this room alone, from the template “Home Assistant Room”: Save, publish it
+to CUCM, then subscribe the phone. This phone opens the room at once, and no other. The house does not have to be in CUCM. In Phones,
+<b>Also Opens</b> says when one of these phones may open the house or another room too, by another service or a menu.</p>
 
 <h3>Who controls the house</h3>
 <p>Every person who holds a phone that may open the service, without a password: choose the phones with care. With <b>On All Phones</b>,

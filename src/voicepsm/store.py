@@ -1,7 +1,8 @@
 """The database: SQLite, /var/lib/voice-psm/voice-psm.db.
 
 It holds the menus, the services, their pictures, the phones that may open them, the settings, and the last copy of what
-Voice Apps and CUCM gave: the account in CUCM with its password, the phones, the phone services and their subscriptions.
+Voice Apps and CUCM gave: the account in CUCM with its password, the phones, the phone services and their subscriptions; and the
+last copy of the rooms of Home Assistant.
 voice-apps-install copies it before each upgrade, and puts it back when the new version does not run. It knows
 whether the new version changed the tables by one number, PRAGMA user_version.
 
@@ -96,6 +97,7 @@ MIGRATIONS: list[list[str | Callable[[sqlite3.Connection], None]]] = [
     ],
     [_one_weather],
     [],  # the tables are the same, but a service may have the template "home-assistant", which the versions before 0.5.0 do not know
+    [],  # the same again: a room that Home Assistant fills, and the template "home-assistant-room", which 0.5.0 does not know
 ]
 
 

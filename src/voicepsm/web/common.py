@@ -30,6 +30,7 @@ from voiceapps_client.phones import Phone
 from voicepsm import models, pictures
 from voicepsm.cucm.services import PREFIX, Subscriber
 from voicepsm.phone.views import zones_of
+from voicepsm.rooms import ONE_ROOM, TEMPLATE
 from voicepsm.store import Catalog, Menu, NewPicture, Picture, Service
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,7 @@ MOST_PHONES = 100  # of a record's page
 NO_LIST = "The list of CUCM's phones was not read yet. Voice Apps gives it: see Help > Contents, Troubleshooting."
 NOT_IN_CUCM = "Not in CUCM"
 ON_EVERY_PHONE = "all (Enterprise Subscription)"
+ONE_ROOM_ONLY = "A phone of this service opens this room only, unless another service or a menu opens the house, or another room, for it."
 HOW_TO_ALLOW = "Subscribe the phones in CUCM. Add Phones is for a phone that opens this service without a subscription."
 
 WHOLE = "whole"  # the last field of a page that has a table (record.html): without it, the form was sent before the page was all there
@@ -116,6 +118,13 @@ class IconCell(Cell):
 
 
 @dataclass(frozen=True)
+class LinkRow(Row):
+    """A field, and after it a link to what is chosen."""
+
+    link: Cell | None = None
+
+
+@dataclass(frozen=True)
 class Tick:
     """A check box alone in a cell."""
 
@@ -133,6 +142,17 @@ class Table(Group):
     cells: Sequence[Sequence[Any]] = ()
     empty: str = ""
     button: Button | None = None  # under it
+
+
+def shown_by(catalog: Catalog, house: int, room: str = "") -> list[Service]:
+    """The services of the template "Home Assistant Room" that show this room of a house; without `room`, any of its rooms."""
+    return sorted((service for service in catalog.services.values() if service.template == ONE_ROOM and service.fields["house"] == house
+                   and room in ("", service.fields["room"])), key=lambda service: service.name.casefold())
+
+
+def shows_it(service: Service, what: str = "it") -> str:
+    """Said before a room, or its house, is deleted."""
+    return f"The service “{service.name}” shows {what}: its phones then say that it no longer exists."
 
 
 def words_of(subscriber: Subscriber) -> str:
@@ -201,6 +221,8 @@ class Shared:
             for service in self.state.cucm.reading.of(int(ref.partition(":")[2])):
                 out.append(("warning", f"The service “{service.name}” stays in CUCM, and the phones that open it say that it was deleted: "
                                        "click Delete from CUCM on its page first."))
+            out += [("warning", shows_it(service, "a room of it")) for service in shown_by(catalog, int(ref.partition(":")[2]))
+                    if service.ref not in refs]
         return out
 
     async def _delete_selected(self, kind: Kind, request: Request) -> Response:
@@ -287,6 +309,7 @@ class Shared:
         """The phones of a record, on its page: Save takes away those that are ticked. The subscriptions are CUCM's: they have no check
         box."""
         ticked, kind, service = set(ticked), kind_of(record.ref), isinstance(record, Service)
+        one_room = service and record.template == ONE_ROOM
         chosen, (names, subscribed) = set(catalog.phones_of(record.ref)), self._who_opens(catalog, record.ref)
         kept = set(sorted(names, key=lambda name: name not in chosen)[:MOST_PHONES])  # those that have a check box, before the others
         cells = []
@@ -299,16 +322,37 @@ class Shared:
                    f"{model} (device profile)" if subscriber and subscriber.profile else model, models.of(model).shows if model else ""]
             if service:
                 row.append(", ".join([*(["CUCM subscription"] if subscriber else []), *(["PSM"] if name in chosen else [])]))
+            if one_room:
+                others = self._other_rooms(catalog, record, name)
+                row.append(dataclasses.replace(others[0], more=tuple(others[1:])) if others else "")
             cells.append([*row, Tick("remove-phone", name, f"Remove {device}", name in ticked) if name in chosen else ""])
         away = [name for name in names if name not in kept]
         others = "Device > Phones" + (", and CUCM for the device profiles" if any(
             name in subscribed and subscribed[name].profile for name in away) else "")
         return Table("Phones", cells=cells, columns=("Device Name", "Description", "Device Type", "What This Model Shows",
-                                                     *(["Allowed By"] if service else []), "Remove"),
+                                                     *(["Allowed By"] if service else []), *(["Also Opens"] if one_room else []), "Remove"),
                      empty="Every phone may open it: see Phones, above." if self._on_every_phone(record.ref) else
                      "No phone may open it yet, except from a menu that opens it.",
-                     text=[*([f"And {len(away)} more: see {others}."] if away else []), *([HOW_TO_ALLOW] if service else [])],
+                     text=[*([f"And {len(away)} more: see {others}."] if away else []), *([HOW_TO_ALLOW] if service else []),
+                           *([ONE_ROOM_ONLY] if one_room else [])],
                      button=Button("Add Phones", to=f"{kind.path}/{record.id}/phones"))
+
+    def _other_rooms(self, catalog: Catalog, record: Service, phone: str) -> list[Cell]:
+        """Of a phone that has the service of one room: the houses and the other rooms that it may open too, and why."""
+        opened, out = self.state.opened_by(catalog, phone), []
+        for other in sorted(catalog.services.values(), key=lambda service: service.name.casefold()):
+            if other.ref not in opened or other.id == record.id or other.template not in (TEMPLATE, ONE_ROOM):
+                continue
+            if phone in catalog.phones_of(other.ref):
+                how = "allowed by PSM"
+            elif self.state.cucm.reading.everywhere(other.id):
+                how = "on all phones"
+            elif other.id in self.state.cucm.reading.opened_by(phone):
+                how = "subscribed in CUCM"
+            else:
+                how = "from a menu"
+            out.append(Cell(f"{other.name}, {how}", icon="warning", to=path_of(other.ref)))
+        return out
 
     def _address_group(self, record: Menu) -> Group:
         return Group("Address", [Fact("For a Key or a CUCM Service", self._phone_address(record.ref), fixed=True)])

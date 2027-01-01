@@ -274,7 +274,7 @@ def test_a_line_that_changed_meanwhile(show, home, assistant):
     home(replace(LIVING, devices=(replace(LIVING.devices[1], press=""),)))
     assert screen.press("Lampadaire").prompt == "Appuyez encore"
     home(replace(LIVING, devices=()))
-    assert show(COLOR_TOUCH, ROOM).names == ["Scènes"] and not assistant.orders
+    assert show(COLOR_TOUCH, ROOM).names == ["Film", "Lecture", "Tout éteindre"] and not assistant.orders
 
 
 def test_a_lamp_that_does_not_obey(show, assistant):

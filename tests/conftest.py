@@ -28,6 +28,7 @@ from voicepsm.server import State, create_app
 from voicepsm.store import Service, Store
 from voicepsm.templates import VIEWS
 from voicepsm.weather import Place, Weather
+from voicepsm.web.rooms import short
 from voicepsm.web.views import Views
 
 SITE = "https://testserver"
@@ -201,8 +202,37 @@ def service_url(id):
     return f"http://testserver/ui/phone/service/{id}?name=#DEVICENAME#"
 
 
+class FakeWebSocket:
+    """One connection to Home Assistant: its first word, the token, then the answers, each with the number of its question."""
+
+    def __init__(self, house):
+        self.house, self.says, self.known = house, [{"type": "auth_required", "ha_version": "2026.12.4"}], False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_problem):
+        pass
+
+    async def recv(self):
+        return json.dumps(self.says.pop(0))
+
+    async def send(self, text):
+        asked = json.loads(text)
+        if not self.known:
+            self.house.logins += 1
+            self.known = asked == {"type": "auth", "access_token": self.house.token}
+            self.says.append({"type": "auth_ok" if self.known else "auth_invalid", "message": "Invalid access token or password"})
+            return
+        answer = {"get_config": {"state": self.house.running}, "config/area_registry/list": self.house.areas,
+                  "config/device_registry/list": self.house.devices, "config/entity_registry/list": self.house.entities,
+                  "get_states": self.house.states_now()}.get(asked["type"])
+        self.says.append({"id": asked["id"], "type": "result", **({"success": True, "result": answer} if answer is not None else {
+            "success": False, "error": {"code": "unknown_command", "message": "Unknown command."}})})
+
+
 class FakeHomeAssistant:
-    """Answers in the place of Home Assistant: the states of a house, and the orders."""
+    """Answers in the place of Home Assistant: the states of a house, its rooms, and the orders."""
 
     def __init__(self):
         self.states = {}  # an entity -> [its state, its attributes]
@@ -214,6 +244,12 @@ class FakeHomeAssistant:
         self.stuck = set()  # the entities that obey no order
         self.does = {}  # a scene -> what it changes: {an entity: its state}
         self.token = "a-token"
+        self.running = "RUNNING"
+        self.areas, self.devices, self.entities = [], [], []  # the registries: none until a test has rooms
+        self.logins = 0  # the tokens that were sent to the WebSocket
+        self.wrong = 0  # those that HTTP refused
+        self.connections = []  # the options of each one
+        self.refuses = None  # what a connection raises
         for id, state, more in (
                 ("light.living_ceiling", "on", {"friendly_name": "Living Room Ceiling"}),
                 ("light.living_floor", "off", {"friendly_name": "Living Room Floor Lamp"}),
@@ -231,22 +267,56 @@ class FakeHomeAssistant:
                 ("automation.night", "on", {"friendly_name": "Night"})):
             self.states[id] = [state, more]
 
+    def states_now(self):
+        return [{"entity_id": id, "state": state, "attributes": more, "last_changed": "", "context": {}}
+                for id, (state, more) in self.states.items()]
+
+    def connection(self, **options):
+        """In the place of websockets.connect."""
+        self.connections.append(options)
+        if self.refuses:
+            raise self.refuses
+        if self.down:
+            raise ConnectionRefusedError
+        return FakeWebSocket(self)
+
+    def area(self, id, name, **more):
+        self.areas.append({"area_id": id, "name": name, "floor_id": None, "icon": None, "aliases": [], "labels": [],
+                           "temperature_entity_id": None, "humidity_entity_id": None, **more})
+
+    def add(self, id, name="", area="", state="off", /, *, number="", device=None, hidden=None, category=None, disabled=None, **attributes):
+        """An entity with its entry in the registry. `number`: the one that it keeps when its entity ID changes."""
+        self.entities.append({"id": number or f"n-{id}", "entity_id": id, "area_id": area or None, "device_id": device, "hidden_by": hidden,
+                              "entity_category": category, "disabled_by": disabled, "platform": "test", "name": None})
+        if not disabled:
+            self.states[id] = [state, {"friendly_name": name or id, **attributes}]
+
+    def entry(self, id):
+        return next(one for one in self.entities if one["entity_id"] == id)
+
+    def forget(self, id):
+        """It is deleted in Home Assistant."""
+        self.entities.remove(self.entry(id))
+        self.states.pop(id, None)
+
     def __call__(self, request):
         assert request.url.host == "ha.example.net"
         if self.down:
             raise httpx.ConnectError("no route", request=request)
         if request.headers.get("authorization") != f"Bearer {self.token}":
+            self.wrong += 1
             return httpx.Response(401, text="401: Unauthorized")
         if self.status[request.method] not in (200, 500):
             return httpx.Response(self.status[request.method], text="no")
         if request.method == "GET":
             assert request.url.path == "/api/states"
             self.reads += 1
-            return httpx.Response(200, json=[{"entity_id": id, "state": state, "attributes": more, "last_changed": "", "context": {}}
-                                             for id, (state, more) in self.states.items()])
+            return httpx.Response(200, json=self.states_now())
         place, entity = request.url.path.removeprefix("/api/services/"), json.loads(request.content)["entity_id"]
         self.orders.append((place, entity))
-        if entity in self.states and entity not in self.stuck:
+        for entity in entity if isinstance(entity, list) else [entity]:
+            if entity not in self.states or entity in self.stuck or self.states[entity][0] == "unavailable":
+                continue
             changes = self.does.get(entity, {}) if place == "scene/turn_on" else {entity: place.rpartition("_")[2]}
             if place == "scene/turn_on":
                 changes = {entity: f"2027-01-01T12:00:{len(self.orders):02}+00:00", **changes}
@@ -268,6 +338,11 @@ LIVING = Room("aaaa1111", "Salon", "living", "", (
     Line("sensor.living_temperature", "Living Room Temperature", "Température", "temperature")))
 KITCHEN = Room("bbbb2222", "Cuisine", "kitchen", "", (), (
     Line("light.living_floor", "Living Room Floor Lamp", "Plan de travail", "bulb", "switch"),))
+
+
+def field(line, key):
+    """The name of a field of a line, on the page of its room. `line`: its id: of what Home Assistant gave, its number there."""
+    return f"{'scenes' if 'scene.' in line or line.startswith('all-lights') else 'devices'}-{short(line)}-{key}"
 
 
 @pytest.fixture
@@ -321,17 +396,17 @@ def state(tmp_path, fake, meteo, eumetsat, cucm, assistant):
     config = Config(Path("config.toml"), tmp_path / "test.db", "/run/voice-psm/http.sock", f"{SITE}/ui")
     return State(config, Store(config.database), fake.client(), Weather(httpx.MockTransport(meteo)),
                  Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now),
-                 Cucm(config.phone_base_url, httpx.MockTransport(cucm)), HomeAssistant(httpx.MockTransport(assistant)))
+                 Cucm(config.phone_base_url, httpx.MockTransport(cucm)), HomeAssistant(httpx.MockTransport(assistant), assistant.connection))
 
 
 @pytest.fixture
 def server(state):
-    """The service while it runs: it has read CUCM's phones. It asks nothing ahead of the phones, else what is asked would
-    depend on the moment: tests/test_ahead.py does."""
+    """The service while it runs: it has read CUCM's phones. It asks nothing ahead of the phones, and reads no room by itself, else
+    what is asked would depend on the moment: tests/test_ahead.py and tests/test_areas.py do."""
     async def nothing():
         pass
 
-    state.ahead.watch = nothing
+    state.ahead.watch = state.areas.watch = nothing
     with TestClient(create_app(state, Views(state)), base_url=SITE, headers={"X-Voice-Psm-Https": "1"},
                     follow_redirects=False) as client:
         while not (state.phones.ready and state.settings.ready and state.cucm.reading.at):

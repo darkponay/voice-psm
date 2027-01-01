@@ -19,7 +19,6 @@ import uvicorn
 from conftest import (
     ADDRESS,
     CORDLESS,
-    KITCHEN,
     LARGE,
     LIVING,
     PARIS,
@@ -37,10 +36,11 @@ from voiceapps_client import COOKIE, testing
 from voiceapps_client.testing import FakeVoiceApps
 
 from voicepsm import pictures
+from voicepsm.automatic import key_of
 from voicepsm.config import Config
 from voicepsm.cucm.services import Cucm
 from voicepsm.homeassistant import HomeAssistant
-from voicepsm.rooms import TEMPLATE, with_rooms
+from voicepsm.rooms import ONE_ROOM, TEMPLATE, Room, with_rooms
 from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Entry, Menu, Service, Store
@@ -64,8 +64,49 @@ def plan() -> bytes:
     return out.getvalue()
 
 
+# The rooms of the house: (the area, its name, its things: the entity, its name without the one of the room, its state, more of it).
+HOUSE = (
+    ("living", "Living Room", (
+        ("light.living_ceiling", "Ceiling", "on", {}), ("light.living_floor", "Floor Lamp", "off", {}),
+        ("light.living", "", "on", {"entity_id": ["light.living_ceiling", "light.living_floor"]}),
+        ("scene.living_movie", "Movie", "unknown", {"entity_id": ["light.living_ceiling"]}))),
+    ("kitchen", "Kitchen", (
+        ("light.kitchen_worktop", "Worktop", "on", {}), ("light.kitchen_table", "Table", "off", {}),
+        ("scene.kitchen_cooking", "Cooking", "unknown", {"entity_id": ["light.kitchen_worktop"]}),
+        ("scene.kitchen_dinner", "Dinner", "unknown", {"entity_id": ["light.kitchen_table"]}),
+        ("sensor.kitchen_temperature", "Temperature", "20.9", {"device_class": "temperature", "unit_of_measurement": "°C"}))),
+    ("bedroom", "Bedroom", (
+        ("light.bedroom_ceiling", "Ceiling Light", "on", {}), ("light.bedroom_bedside", "Bedside Lamp", "off", {}),
+        ("scene.bedroom_bright", "Bright", "unknown", {"entity_id": ["light.bedroom_ceiling", "light.bedroom_bedside"]}),
+        ("scene.bedroom_reading", "Reading", "unknown", {"entity_id": ["light.bedroom_bedside"]}),
+        ("scene.bedroom_night", "Night", "unknown", {"entity_id": ["light.bedroom_ceiling", "light.bedroom_bedside"]}),
+        ("sensor.bedroom_temperature", "Temperature", "19.4", {"device_class": "temperature", "unit_of_measurement": "°C"}),
+        ("switch.bedroom_tv", "TV Outlet", "on", {"device_class": "outlet"}),
+        ("scene.good_night", "Good Night", "unknown", {"entity_id": ["light.bedroom_bedside", "light.living_floor", "light.kitchen_table"]}),
+        ("scene.wake_up", "Wake Up", "unknown", {"entity_id": ["light.bedroom_ceiling", "cover.bedroom"]}))),
+    ("bathroom", "Bathroom", (
+        ("light.bathroom_mirror", "Mirror", "off", {}), ("fan.bathroom", "Fan", "off", {}),
+        ("sensor.bathroom_humidity", "Humidity", "61", {"device_class": "humidity", "unit_of_measurement": "%"}))),
+    ("garden", "Garden", (
+        ("light.garden_path", "Path", "off", {}), ("light.garden_terrace", "Terrace", "off", {}),
+        ("scene.garden_evening", "Evening", "unknown", {"entity_id": ["light.garden_path", "light.garden_terrace"]}))),
+    ("", "", (("scene.holidays", "Holidays", "unknown", {"entity_id": ["light.living_floor", "light.garden_path"]}),
+              ("light.spare", "Spare Lamp", "off", {}))))
+
+
+def home_assistant() -> FakeHomeAssistant:
+    """Home Assistant, with the rooms of HOUSE. What the other tests have in it stays, in no registry."""
+    home = FakeHomeAssistant()
+    for area, room, things in HOUSE:
+        if area:
+            home.area(area, room)
+        for id, name, state, more in things:
+            home.add(id, f"{room} {name}".strip(), area, state, **more)
+    return home
+
+
 def fill(store: Store, server: str) -> None:
-    """Four services, two menus, and the phones that open them. `server`: the id of Home Assistant in Voice Apps."""
+    """Five services, two menus, and the phones that open them. `server`: the id of Home Assistant in Voice Apps."""
     by = "bjones"
     lyon = store.save_service(replace(weather_service("Weather in Lyon"), about="For the living room"), by)
     paris = store.save_service(weather_service("Weather in Paris", "days", "wind", city=PARIS), by)
@@ -79,9 +120,13 @@ def fill(store: Store, server: str) -> None:
         Entry("Wi-Fi", f"service:{wifi}", "text"))), by)
     store.allow(f"menu:{menu}", [TOUCH, CORDLESS, LARGE, TEXT_ONLY])
     store.allow(f"service:{paris}", [LARGE])
-    rooms = store.save_service(with_rooms(Service(name="Maison", about="The scenes and the devices of the house", template=TEMPLATE), [
-        replace(room, server=server) for room in (LIVING, KITCHEN)]), by)
-    store.allow(f"service:{rooms}", ADDRESS)
+    # Home Assistant fills its rooms, but the living room, which is filled by hand.
+    living = replace(LIVING, name="Living Room", server=server, scenes=LIVING.scenes[:1] + LIVING.scenes[2:])
+    rooms = store.save_service(with_rooms(Service(name="House", about="The scenes and the devices of the house", template=TEMPLATE), [
+        living, Room(key_of(server, "living"), "", "", server, area="living", hidden=True)], automatic=[server]), by)
+    store.allow(f"service:{rooms}", [LARGE, TEXT_ONLY, CORDLESS])
+    store.save_service(Service(name="Bedroom", about="For the phone of the bedroom", template=ONE_ROOM, fields={
+        "house": rooms, "room": key_of(server, "bedroom"), "called": "Bedroom"}), by)
 
 
 def pages(folder: Path, site: str = f"http://127.0.0.1:{PORT}"):
@@ -101,9 +146,13 @@ def pages(folder: Path, site: str = f"http://127.0.0.1:{PORT}"):
     lyon = cucm.add("Weather in Lyon", f"{config.phone_base_url}/service/1?name=#DEVICENAME#")
     cucm.subscribe(TOUCH, lyon)
     cucm.subscribe(CORDLESS, lyon)
+    bedroom = cucm.add("Bedroom", f"{config.phone_base_url}/service/5?name=#DEVICENAME#")
+    cucm.subscribe(TOUCH, bedroom)
+    cucm.subscribe(CORDLESS, bedroom)
+    assistant = home_assistant()
     state = State(config, store, fake.client(), Weather(httpx.MockTransport(FakeOpenMeteo())),
                   Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now),
-                  Cucm(config.phone_base_url, httpx.MockTransport(cucm)), HomeAssistant(httpx.MockTransport(FakeHomeAssistant())))
+                  Cucm(config.phone_base_url, httpx.MockTransport(cucm)), HomeAssistant(httpx.MockTransport(assistant), assistant.connection))
     app = create_app(state, Views(state))
     added = [(b"x-voice-psm-https", b"1"), (b"cookie", f"{COOKIE}={cookie}".encode())]
 

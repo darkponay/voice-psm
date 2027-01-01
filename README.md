@@ -21,11 +21,15 @@ It is for the administrator of a Cisco Unified Communications Manager (CUCM), at
 ## What it does
 
 - **Services made from templates**: the weather of a city with its graphs and the clouds that a satellite sees around
-  it, the rooms of a house, a text, a picture. The template is filled in once for each service: one for Lyon, another
-  one for Paris, with the pages that you choose.
+  it, the rooms of a house, one room alone, a text, a picture. The template is filled in once for each service: one for
+  Lyon, another one for Paris, with the pages that you choose.
 - **The house on the phones**: the rooms, and in each one the scenes of Home Assistant, then its devices. A press starts
   a scene or switches a light, and the icon of each device says whether it is on. Several Home Assistant servers may be
   used.
+- **The rooms fill themselves**: PSM takes the rooms of Home Assistant with their scenes, their lights and their
+  temperature, and follows what changes there. What you change in PSM stays. It asks before it adds a switch, or a scene
+  that controls more than the lights of its room.
+- **One room for one phone**: a service may show a single room, for a phone that must open no other.
 - **From the page to the phones**: PSM creates the service in CUCM when you click the button. You subscribe the phones
   there, as to any other service, and they may open it: nothing else is to be chosen.
 - **Menus**: a list, a list with icons, or a menu on a picture, such as the plan of a house whose rooms are touched.
@@ -68,8 +72,8 @@ Voice Apps reads CUCM's phones once for all its applications. PSM reads the phon
 itself, every 15 minutes, and at once when a phone that it does not know as subscribed opens a service.
 
 The weather and the satellite pictures of the services that a phone may open are fetched ahead: the phone does not
-wait for the services outside. Home Assistant is asked at the moment when a phone opens a room: what it shows is true
-now.
+wait for the services outside. The rooms of Home Assistant are read every minute, and the states of a room at the
+moment when a phone opens it: what it shows is true now.
 
 It is installed by [Voice Apps](https://github.com/darkponay/voice-apps), next to the other applications of the same
 server, and shares their login page and their menu.
@@ -93,8 +97,8 @@ Font License 1.1).
 
 ## Status
 
-> PSM 0.5.0. It was written from Cisco's guides for developers, and tested with phones and a CUCM played by the tests.
+> PSM 0.6.0. It was written from Cisco's guides for developers, and tested with phones and a CUCM played by the tests.
 > Of the real phones, only a Cisco 7975 and a 7925 have opened the weather, its graphs and the satellite pictures. On a
-> real CUCM, a service was published, deleted, and opened by a 7975 subscribed to it. The rooms of a house were never
-> tried on a real phone nor with a real Home Assistant: read [what was not tested](docs/develop.md#not-tested) before
-> you count on it.
+> real CUCM, a service was published, deleted, and opened by a 7975 subscribed to it. Of a house, only three scenes were
+> started, on a real 7975 with a real Home Assistant; the rooms that Home Assistant fills and the service of one room
+> were not tried: read [what was not tested](docs/develop.md#not-tested) before you count on it.

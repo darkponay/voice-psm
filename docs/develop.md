@@ -1,7 +1,8 @@
 # Work on PSM
 
 PSM is a Python application (3.11 or later): Starlette and Jinja2 for the pages, Pillow for the pictures, httpx for
-CUCM's AXL, the weather, the satellite and Home Assistant, SQLite for the data. To create an application of your own:
+CUCM's AXL, the weather, the satellite and Home Assistant, websockets for the rooms of Home Assistant, SQLite for the
+data. To create an application of your own:
 [Create an application](https://github.com/darkponay/voice-apps/blob/main/docs/developers/README.md).
 
 ## Run the tests
@@ -43,7 +44,9 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `weather.py` | the questions to Open-Meteo |
 | `satellite.py` | the questions to EUMETSAT, and the pictures that a phone may show |
 | `rooms.py` | the rooms of a house and their lines, as they are kept; what a scene controls, which one is active |
-| `homeassistant.py` | the questions and the orders to Home Assistant, and the pause after a refused token |
+| `homeassistant.py` | the questions and the orders to Home Assistant, over REST and WebSocket, and the pause after a refused token |
+| `areas.py` | the rooms of Home Assistant as it has them: one reading a minute, kept in the database |
+| `automatic.py` | what comes by itself in a room, and what an administrator changed there: `Rooms` puts both together |
 | `drawing.py` | how a sign or an icon is drawn: a black edge, a few shades, at any size |
 | `icons.py` | the icons of the house, with their states |
 | `ahead.py` | which cities and which maps are asked before a phone does, every half minute |
@@ -58,6 +61,7 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `web/views.py` | the application's name, menus and table of contents of the online help, and the About page |
 | `web/menus.py`, `web/services.py`, `web/phones.py`, `web/settings.py` | the pages of each menu |
 | `web/rooms.py` | the rooms on the page of their service, the page of a room, Add Scenes and Add Devices |
+| `web/automatic.py` | "Home Assistant Settings" on the page of a house, and the page Automatic Rooms |
 | `web/cucm.py` | "CUCM Service" on the page of a service: its buttons and their questions |
 | `web/common.py`, `web/templates/record.html` | what the pages of the menus, of the services and of the phones share: a table of fields, a file, the phones, the deletions |
 | `web/templates/help/` | the online help, one template per topic |
@@ -77,7 +81,13 @@ Rules to keep:
 - **Nothing of the phones goes to Open-Meteo or to EUMETSAT**, nor to another service.
 - **A phone does not wait for a service outside**: `ahead.py` has it asked before, for the services that a phone may
   open, and for no other one.
-- **Nothing of a house is asked ahead**: a phone shows the states of the moment.
+- **No state of a house is asked ahead**: a phone shows those of the moment. Only the rooms are read before.
+- **The rooms of a house come from `State.rooms`**, for the phones and for the pages: never from the fields of the
+  service, which only have what was changed.
+- **Only what differs from Home Assistant is kept** of a room that it fills (`automatic.changes_of`).
+- **Nothing comes by itself that is not a light, its scene or a temperature**: the rest waits in "To Check", for an
+  administrator. What a phone starts is checked again at the press.
+- **The service of one room takes its room from its fields only**, never from the address.
 - **Nothing of Home Assistant is in an address of a phone**: a line that acts has a key, good once, and the entity comes
   from the service. An order is sent once, and what the phone says of it is what Home Assistant shows after it.
 - **No other kind of device without a decision**: `rooms.SWITCHED` says what a phone may switch, alone or with a scene.
@@ -120,9 +130,12 @@ the list. On a real CUCM, these work: **Publish to CUCM**, with and without **On
 service without subscriptions, and a 7975 subscribed there that opens the weather. To check with a real CUCM and real
 phones:
 
-- **The house**, on any phone and with any Home Assistant: how long a room takes to come with its icons, which a phone
-  fetches one after the other at each page; their background; the softkeys and the way back; where the key Back of the
-  8800 goes; the check mark of a scene of Philips Hue.
+- **The house**: three scenes were started on a real 7975, with a real Home Assistant. Not tried: the devices, how long
+  a room takes to come with its icons, which a phone fetches one after the other at each page; the softkeys and the way
+  back; where the key Back of the 8800 goes; the check mark of a scene of Philips Hue.
+- **The rooms that Home Assistant fills**: the reading was written from the code of Home Assistant 2026.12 and tested
+  with a server played by the tests. With a real one: the lists, "All off" in one order, a restart of Home Assistant.
+- **The service of one room**, on a real phone.
 - **CUCM**: **Update in CUCM**; **Delete from CUCM** of a service with subscriptions; a phone that only its
   subscription allows, and that opens the service just after it; a user logged in with Extension Mobility.
 - **Each other model**: the size of its page, the icons, how fast a picture comes.

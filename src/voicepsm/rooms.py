@@ -1,7 +1,10 @@
-"""The rooms of a house, as an administrator chose them for the phones: a service of the template "home-assistant" holds them.
+"""The rooms of a house for the phones: a service of the template "home-assistant" holds them.
 
 A room has scenes and devices of one Home Assistant server; each of them is a line of the phones. They are kept in the fields of the
 service, as JSON, so a copy of the service has them too.
+
+A room is filled by hand, or by Home Assistant. What is saved of the second kind is only what an administrator changed in it:
+automatic.py makes the whole room of it, each time that one is needed.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from voicepsm.phone.xml import MAX_RICH_ENTRIES
 from voicepsm.store import Service
 
 TEMPLATE = "home-assistant"  # its key in templates.TEMPLATES
+ONE_ROOM = "home-assistant-room"  # the template of a service that shows one room of a house
 
 # What a press on a line does.
 START, SWITCH_OFF, SWITCH, NOTHING = "start", "off", "switch", ""
@@ -33,6 +37,8 @@ MOST_ROOMS = MAX_RICH_ENTRIES  # of a service
 MOST_SCENES = MAX_RICH_ENTRIES  # of a room
 MOST_DEVICES = MAX_RICH_ENTRIES - 1  # the first line of a room opens its scenes
 
+ALL_LIGHTS = "all-lights"  # in the place of an entity: the line that switches off the lights of a room that Home Assistant fills
+
 
 @dataclass(frozen=True)
 class Line:
@@ -44,20 +50,45 @@ class Line:
     icon: str  # a key of icons.SCENES or icons.DEVICES
     press: str = NOTHING
     agreed: bool = False  # a scene: Home Assistant does not say what it controls, and an administrator agreed to it
+    key: str = ""  # its number in the registry of Home Assistant, which stays when the entity ID changes. "": not known
+    controls: tuple[str, ...] | None = None  # a scene: the only things that it may control when a phone starts it. None: no such limit
+    lights: tuple[str, ...] = ()  # of ALL_LIGHTS: what it switches off
 
     @property
     def domain(self) -> str:
         return domain_of(self.entity)
 
+    @property
+    def id(self) -> str:
+        """What names it in its room."""
+        return self.key or self.entity
+
+
+@dataclass(frozen=True)
+class Changes:
+    """What an administrator changed in a room that Home Assistant fills. The lines are named by Line.id."""
+
+    called: str = ""  # the name that Home Assistant gave to the room then
+    removed: tuple[str, ...] = ()
+    press: Mapping[str, str] = field(default_factory=dict)
+    accepted: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # what had to be checked -> what it controlled then
+    order: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # "scenes", "devices" -> their lines
+
 
 @dataclass(frozen=True)
 class Room:
+    """As the phones show it. One that Home Assistant fills is saved otherwise: no name and no icon when they are Home Assistant's and
+    PSM's, and only the lines that were added by hand."""
+
     key: str = ""  # in its address: it never changes. "": a new one
     name: str = ""
     icon: str = "room"  # a key of icons.ROOMS
     server: str = ""  # the id of a connected system of Voice Apps
     scenes: tuple[Line, ...] = ()
     devices: tuple[Line, ...] = ()
+    area: str = ""  # the one of Home Assistant that fills it, as long as the service follows its server
+    hidden: bool = False  # the area is not one of the rooms: somebody removed it
+    changes: Changes = Changes()
 
 
 @dataclass(frozen=True)
@@ -80,6 +111,8 @@ class Entity:
     def members(self) -> list[str] | None:
         """What it is made of: a group, a scene. None: it does not say."""
         found = self.attributes.get("entity_id")
+        if found is None:  # a group of one integration, as Zigbee2MQTT's
+            found = self.attributes.get("group_entities")
         return [str(one) for one in found] if isinstance(found, list | tuple) else None
 
     @property
@@ -97,19 +130,43 @@ def domain_of(entity: str) -> str:
 # ----- in a service ---------------------------------------------------------------------------------------------------
 
 
+Words = Mapping[str, Mapping[str, Mapping[str, str]]]  # the id of a server -> a line -> its "text", its "icon", where they are changed
+
+
 def rooms_of(service: Service) -> tuple[Room, ...]:
-    return tuple(Room(**{**room, "scenes": tuple(Line(**line) for line in room["scenes"]),
-                         "devices": tuple(Line(**line) for line in room["devices"])}) for room in service.fields.get("rooms", ()))
+    """As they are saved."""
+    return tuple(_room(room) for room in service.fields.get("rooms", ()))
 
 
-def with_rooms(service: Service, rooms: Iterable[Room]) -> Service:
-    kept = [{**dataclasses.asdict(room), "scenes": [dataclasses.asdict(line) for line in room.scenes],
-             "devices": [dataclasses.asdict(line) for line in room.devices]} for room in rooms]
-    return dataclasses.replace(service, fields={**service.fields, "rooms": kept})
+def followed(service: Service) -> tuple[str, ...]:
+    """The servers that fill rooms of this house."""
+    return tuple(service.fields.get("automatic", ()))
 
 
-def room_of(service: Service, key: str) -> Room | None:
-    return next((room for room in rooms_of(service) if room.key == key), None)
+def words_of(service: Service) -> Words:
+    """The texts and the icons that were changed in the rooms that Home Assistant fills. They belong to a lamp, not to its room: they
+    follow it to another one."""
+    return service.fields.get("words", {})
+
+
+def with_rooms(service: Service, rooms: Iterable[Room], *, automatic: Iterable[str] | None = None, words: Words | None = None) -> Service:
+    """`automatic`, `words`: None: as they are."""
+    return dataclasses.replace(service, fields={
+        **service.fields, "rooms": [dataclasses.asdict(room) for room in rooms],
+        **({} if automatic is None else {"automatic": list(automatic)}),
+        **({} if words is None else {"words": {server: dict(lines) for server, lines in words.items() if lines}})})
+
+
+def _room(saved: Mapping[str, Any]) -> Room:
+    changes = saved.get("changes") or {}
+    return Room(**{**saved, "scenes": tuple(map(_line, saved["scenes"])), "devices": tuple(map(_line, saved["devices"])),
+                   "changes": Changes(**{**changes, "removed": tuple(changes.get("removed", ())), **{
+                       key: {name: tuple(ids) for name, ids in changes.get(key, {}).items()} for key in ("accepted", "order")}})})
+
+
+def _line(saved: Mapping[str, Any]) -> Line:
+    controls = saved.get("controls")
+    return Line(**{**saved, "controls": None if controls is None else tuple(controls), "lights": tuple(saved.get("lights", ()))})
 
 
 def new_key() -> str:
@@ -129,21 +186,28 @@ def says_what(scene: Entity) -> bool:
     return scene.members is not None or "group_name" in scene.attributes
 
 
-def outside(scene: Entity, states: States) -> list[str]:
-    """What a scene controls, its groups opened, that a phone may not: a lock, an alarm, a shutter... A scene of Home Assistant may
-    hold anything."""
+def controlled(scene: Entity, states: States) -> list[str]:
+    """What a scene, or a group, controls: its groups are opened."""
     waiting, seen, found = list(scene.members or ()), set(), []
     while waiting:
         one = waiting.pop()
         if one in seen:
             continue
         seen.add(one)
-        entity = states.get(one)
+        entity, domain = states.get(one), domain_of(one)
         members = entity.members if entity else None
-        if domain_of(one) != "group" and domain_of(one) not in SWITCHED or domain_of(one) == "group" and members is None:
-            found.append(one)
         waiting += members or ()
+        if domain == "group":
+            if members is None:  # nobody knows what is in it
+                found.append(one)
+        elif domain not in SWITCHED or not any(id in states for id in members or ()):  # no member, or all disabled: the group alone says it
+            found.append(one)
     return sorted(found)
+
+
+def outside(scene: Entity, states: States) -> list[str]:
+    """What a scene controls that a phone may not: a lock, an alarm, a shutter... A scene of Home Assistant may hold anything."""
+    return [id for id in controlled(scene, states) if domain_of(id) not in SWITCHED]
 
 
 def active(scene: Entity, states: States) -> bool | None:
@@ -185,8 +249,24 @@ LIGHT_WORDS = (
     ("ceiling", ("plafon", "ceiling", "suspension", "lustre", "decke", "techo", "pendant")),
     ("floor", ("lampadaire", "floor", "stehl", "de pie")),
     ("table", ("chevet", "bedside", "table", "nacht", "tisch", "mesa", "mesilla", "bureau", "desk")))
+ROOM_WORDS = (
+    ("living", ("salon", "sejour", "living", "lounge", "wohn", "salle tv", "sala de estar")),
+    ("kitchen", ("cuisine", "kitchen", "kuche", "cocina")),
+    ("dining", ("salle a manger", "dining", "essz", "comedor")),
+    ("bathroom", ("salle de bain", "bain", "bath", "bad", "douche", "shower", "wc", "toilet", "bano", "aseo")),
+    ("bedroom", ("chambre", "bedroom", "schlaf", "kinderz", "dormitorio", "habitacion", "suite")),
+    ("office", ("bureau", "office", "study", "arbeitsz", "buro", "oficina", "despacho")),
+    ("entrance", ("entree", "entrance", "hall", "couloir", "corridor", "flur", "diele", "entrada", "pasillo", "palier", "landing")),
+    ("garden", ("jardin", "garden", "terras", "balcon", "balkon", "garten", "patio", "dehors", "outside", "exterieur", "exterior", "cour")),
+    ("garage", ("garage", "garaje", "carport", "parking")))
 SWITCH_WORDS = (("tv", ("tele", "tv", "fernseh")), ("fan", ("ventil", "fan", "lufter")),
                 ("outlet", ("prise", "outlet", "plug", "socket", "steckdose", "enchufe")))
+
+
+def clean(text: str) -> str:
+    """A name of Home Assistant as a form gives it back: without what nobody sees, or it would be a change."""
+    return "".join(" " if c == "\t" or unicodedata.category(c) == "Zs" else c for c in text
+                   if c == "\t" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Zl", "Zp")).strip()
 
 
 def plain(text: str) -> str:
@@ -212,6 +292,11 @@ def icon_for(entity: Entity, *, scene: bool) -> str:
     return _by_words(entity.name, SWITCH_WORDS, "outlet" if entity.attributes.get("device_class") == "outlet" else "switch")
 
 
+def room_icon(name: str) -> str:
+    """The icon that a room of Home Assistant has until somebody chooses another one."""
+    return _by_words(name, ROOM_WORDS, "room")
+
+
 def ordinary(line: Line) -> str:
     """The icon of its kind, when a page would have more different ones than a phone accepts: there are few of these."""
     if line.press in (START, SWITCH_OFF):
@@ -221,9 +306,9 @@ def ordinary(line: Line) -> str:
 
 def text_for(entity: Entity, room: Room) -> str:
     """The text that a new line has: Philips Hue's own name of a scene; else its name, without the one of the room before it."""
-    if entity.domain == "scene" and entity.attributes.get("name"):
-        return str(entity.attributes["name"])
-    name, start = entity.name, plain(room.name)
+    if entity.domain == "scene" and (own := clean(str(entity.attributes.get("name") or ""))):
+        return own
+    name, start = clean(entity.name) or entity.id, plain(room.name)
     if start and plain(name).startswith(start) and len(plain(name)) == len(name):  # the same places in both
         rest = name[len(start):]
         if rest[:1] in " -:_/,." and rest.strip(" -:_/,."):
@@ -243,7 +328,8 @@ def line_for(entity: Entity, room: Room, *, scene: bool, all_off: str = "", agre
 
 
 def group_of_lights(entity: Entity) -> bool:
-    return entity.domain == "light" and bool(entity.members or entity.attributes.get("is_hue_group"))
+    """Not from "group_entities": a lamp of Philips Hue has it too, for its own segments."""
+    return entity.domain == "light" and bool(entity.attributes.get("entity_id") or entity.attributes.get("is_hue_group"))
 
 
 def lights_of(entity: Entity, states: States) -> list[str]:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+from collections.abc import Mapping
 from contextlib import asynccontextmanager, suppress
 from typing import TYPE_CHECKING, Any
 
@@ -18,15 +19,17 @@ from voiceapps_client import Settings, VoiceApps
 from voiceapps_client.phones import Phone, Phones
 from voiceapps_client.systems import HOME_ASSISTANT, System
 
-from voicepsm import weather
+from voicepsm import rooms, weather
 from voicepsm.ahead import Ahead
+from voicepsm.areas import Areas
+from voicepsm.automatic import Rooms
 from voicepsm.config import Config
 from voicepsm.cucm.services import PREFIX, Cucm
 from voicepsm.homeassistant import HomeAssistant
-from voicepsm.phone.texts import language
+from voicepsm.phone.texts import TEXTS, language
 from voicepsm.phone.views import PhoneViews
 from voicepsm.satellite import Satellite
-from voicepsm.store import Catalog, Store
+from voicepsm.store import Catalog, Service, Store
 
 if TYPE_CHECKING:
     from voicepsm.web.views import Views
@@ -52,6 +55,7 @@ class State:
         self.weather = forecasts or weather.Weather()
         self.satellite = satellite or Satellite()
         self.house = house or HomeAssistant()
+        self.areas = Areas(self)  # the rooms of the houses, as Home Assistant has them
         self.ahead = Ahead(self)
         self.settings = Settings()  # CUCM's address, the time zone... as Voice Apps last gave them; empty at the start
         self.options: dict[str, Any] = {}
@@ -59,6 +63,7 @@ class State:
         self._load("settings", self._load_settings)
         self._load("phones", self.phones.load)
         self._load("phone services", self.cucm.load)
+        self._load("areas", self.areas.load)
 
     def _load(self, key: str, use: Any) -> None:
         """What was kept at the last run: PSM then works at once, also when Voice Apps does not answer."""
@@ -96,6 +101,16 @@ class State:
     def houses(self) -> tuple[System, ...]:
         """The Home Assistant servers that are set in Voice Apps, by name."""
         return tuple(system for system in self.settings.systems if system.kind == HOME_ASSISTANT)
+
+    def rooms(self, service: Service, words: Mapping[str, str] | None = None) -> Rooms:
+        """The rooms of a house, with what Home Assistant puts in them: as the phones show them. `words`: of the language of a phone."""
+        return Rooms(service, self.areas.readings, {system.id: system.name for system in self.houses},
+                     (words or TEXTS[self.options["phones.language"]])["all_off"])
+
+    def followed(self) -> set[str]:
+        """The Home Assistant servers that fill the rooms of a service."""
+        return {id for service in self.store.catalog().services.values() if service.template == rooms.TEMPLATE
+                for id in rooms.followed(service)}
 
     async def keep_phones(self) -> None:
         await asyncio.to_thread(self.store.keep, "phones", self.phones.dump())
@@ -141,13 +156,13 @@ def create_app(state: State, views: Views) -> Starlette:
     @asynccontextmanager
     async def lifespan(app: Starlette):
         """Beside the pages, as long as the service runs: Voice Apps' settings, CUCM's phones and its phone services are followed,
-        the weather and the satellite are asked ahead."""
+        the weather and the satellite are asked ahead, the rooms of Home Assistant are read again."""
         known = state.settings if state.settings.ready else None
         await state.cucm.take(state.settings)
         tasks = [asyncio.create_task(state.apps.watch(state.take_settings, known)),
                  asyncio.create_task(state.phones.watch(state.keep_phones)),
                  asyncio.create_task(state.cucm.watch(state.keep_services)),
-                 asyncio.create_task(state.ahead.watch())]
+                 asyncio.create_task(state.ahead.watch()), asyncio.create_task(state.areas.watch())]
         yield
         for task in tasks:
             task.cancel()
@@ -163,6 +178,10 @@ def create_app(state: State, views: Views) -> Starlette:
                 await state.keep_services()  # with the time of the last reading: until now, only what was new was kept
             except sqlite3.Error as err:
                 log.warning("the copy of CUCM's phone services could not be kept: %s", err)
+        try:
+            await state.areas.keep_times()
+        except sqlite3.Error as err:
+            log.warning("the copy of the rooms of Home Assistant could not be kept: %s", err)
         await state.cucm.aclose()
         await state.weather.aclose()
         await state.satellite.aclose()

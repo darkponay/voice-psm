@@ -9,7 +9,7 @@ from pathlib import Path
 import voiceapps_client
 from voiceapps_client import forms
 
-from voicepsm import ahead, cli, homeassistant, rooms, satellite, weather
+from voicepsm import ahead, areas, cli, homeassistant, rooms, satellite, weather
 from voicepsm.cucm import axl, services
 from voicepsm.models import MODELS
 from voicepsm.phone import house, texts, xml
@@ -76,6 +76,7 @@ def test_the_limits_are_the_ones_of_the_code():
             f"{rooms.LONGEST_TEXT} characters. The phone shows {xml.LONGEST_NAME} characters of a line with its value, and {xml.LONGEST_TITLE} ") in text
     assert (house.TOO_SOON_SECONDS, house.LIST_SECONDS, homeassistant.PRESS_SECONDS, homeassistant.PATIENCE_SECONDS) == (2, 5, 5, 1.5)
     assert (homeassistant.KEPT_SECONDS, homeassistant.PAUSE_SECONDS, homeassistant.LONGEST) == (60, 300, 16 * 1024 * 1024)
+    assert (areas.EVERY, homeassistant.ROOMS_SECONDS) == (60, 20)
     assert xml.MAX_ICONS == 10 and rooms.SWITCHED == ("light", "switch", "fan", "input_boolean")
 
 
@@ -116,6 +117,9 @@ def test_the_messages_quoted_are_in_the_code():
                  "Voice Apps is not installed on this server: install it first", "correct this line, then install again",
                  "No Home Assistant server is set in Voice Apps Administration, System > Connected Systems.", "was not added: ", "it also controls ",
                  "Home Assistant does not say what these scenes control.", "Not in Home Assistant now", "Not available now",
+                 "Automatic Rooms could not be turned on.", "did not give its rooms in ", "These ones have no place on the phones", "This room was called ",
+                 "The room of this service no longer exists: its phones say so.", "Home Assistant changed the lines of this room while this page was open.",
+                 ", whose room no longer exists", "did not give its rooms as Home Assistant does.",
                  " pressed the first line too soon after its list: nothing was sent", " is not started: ",
                  "voice-apps-update failed (above)", "The common login of this server does not answer"):
         assert text in code and text in flat(DOCS / "troubleshoot.md"), text
@@ -142,7 +146,7 @@ def test_what_is_in_bold_in_the_instructions_is_on_a_page():
     for name in ("use.md", "troubleshoot.md"):
         text = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", (DOCS / name).read_text(encoding="utf-8"), flags=re.S))
         unknown = {b for b in re.findall(r"\*\*(.+?)\*\*", text) if b not in on_pages} - menus_ - cucms
-        assert all(b.startswith(("To ", "A ", "The icon ", "After a press", "Before", "From ", "Logged", "Never ", '"Press again"')) for b in unknown), (name, unknown)
+        assert all(b.startswith(("To ", "A ", "The icon ", "The rooms ", "What ", "After a press", "Before", "From ", "Logged", "Never ", '"Press again"')) for b in unknown), (name, unknown)
 
 
 def test_no_name_of_a_real_place_is_in_the_repository():

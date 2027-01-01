@@ -23,7 +23,9 @@ city or further, from 125 to 2000 km; on the models with four softkeys, they are
 old picture gives way to the last one after ten minutes.
 {%- elif template.key == "home-assistant" %} The phones start the scenes, and switch the devices on or off. The page has the
 table <b>Rooms</b>: <b>Add Room</b> opens the page of a new room, a click on a name the one of a room, and <b>Order</b> says the place
-of each one on the phones. How to fill them in: <a href="{{ help_url }}/rooms">Rooms of a House</a>.{% endif %}</p>
+of each one on the phones. How Home Assistant fills them, or you: <a href="{{ help_url }}/rooms">Rooms of a House</a>.
+{%- elif template.key == "home-assistant-room" %} It opens this room at once. The room stays the one of its house: what changes there
+changes here. In Phones, <b>Also Opens</b> says when a phone may open the house or another room too.{% endif %}</p>
 {%- if fields %}
 {{ kit.descriptions(fields) }}
 {%- endif %}

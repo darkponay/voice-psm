@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 # voice-apps-install reads these two lines before the installation. The tag of a release is "v" and this version.
 name = "voice-psm"
-version = "0.5.0"
+version = "0.6.0"
 description = "Phone Services Manager: the menus and the services of Cisco IP phones, made for each model"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,6 +19,7 @@ dependencies = [
     "httpx>=0.27",
     "pillow>=11.1",
     "defusedxml>=0.7.1",
+    "websockets>=15",
 ]
 
 [project.optional-dependencies]

@@ -39,6 +39,7 @@ The pictures in these documents show made-up data, with simple icons in place of
    |---|---|
    | Weather | the weather of a city: now and the next three days, its graphs, the clouds around it: [its pages](#the-pages-of-the-weather) |
    | Home Assistant | the rooms of a house, their scenes and their devices: [Add a house](#add-a-house) |
+   | Home Assistant Room | one room of this house, and nothing else of it: [A phone for one room](#a-phone-for-one-room) |
    | Text | a text, 4000 characters at most |
    | Picture | a PNG or JPEG picture; the phones without pictures show the text that you type for them |
 
@@ -157,37 +158,120 @@ For a city that it does not see, PSM asks you to untick **Satellite Picture**.
 ## Add a house
 
 A service made from the template "Home Assistant" shows the rooms of the house. In a room, the first line opens its
-scenes, and the devices follow. One service is enough for the whole house: only this one is published to CUCM.
+scenes, and the devices follow. Home Assistant fills the rooms, and you change what you want. One service is enough for
+the whole house: only this one is published to CUCM. For a phone that may open one room and nothing else, there is
+[another template](#a-phone-for-one-room).
 
 **Before**, in Voice Apps Administration, add the Home Assistant server and its token: [The connected
 systems](https://github.com/darkponay/voice-apps/blob/main/docs/use.md#the-connected-systems). PSM knows it within 30
 seconds.
 
 1. Open **Services > Services**, click **Add New**, choose "Home Assistant", then **Next**. Type a name, such as
-   "House", then **Save**.
-2. In **Rooms**, click **Add Room**. Type the name of the room, and choose its icon. With several Home Assistant
-   servers, choose the one of this room. **Save**.
-3. In **Scenes**, click **Add Scenes**. Tick the scenes of this room, then **Add Selected**.
-4. In **Devices**, click **Add Devices**. Tick the lights, the other devices and the sensors, then **Add Selected**.
-5. Correct what PSM proposes: the icon of each line, its text on the phone, its place. **Save**.
-6. Do the same for the other rooms, then, on the page of the service, [publish it to CUCM](#publish-a-service-to-cucm).
+   "House".
+2. In **Automatic Rooms**, tick the Home Assistant server, then **Save**.
+3. PSM shows the rooms that this Home Assistant has, with the number of scenes and of devices that each one will have on
+   the phones. In **Show**, untick those that the phones must not have, then **Save**.
+4. Open the rooms that have a number in **To Check**: [what PSM does not add by itself](#what-psm-asks-you-to-check).
+5. [Publish the service to CUCM](#publish-a-service-to-cucm), then subscribe the phones.
 
-![Room Configuration: a living room with two scenes, the line that switches everything off, and five devices](images/room.png)
+![Service Configuration of a house: four rooms filled by Home Assistant, one filled by hand, and what waits for a check in two of them](images/house.png)
 
-- **To switch everything off with one line**, tick also a light in **Add Scenes**, or the light of Home Assistant that
-  is the group of the room. Here, it is only switched off, and it stays after the scenes. The page names the lights of
-  the group. Without a group in Home Assistant, make one there: a helper "Light group".
-- **A switch, a fan or a toggle** is added with "Nothing" in **When Pressed**: the phones show its state, and switch
-  nothing. It may be a gate or a heater. Choose "Switch On or Off" if the phones may do it.
-- **A scene that also controls something else**, such as a lock, is not added. When Home Assistant does not say what a
-  scene controls, PSM asks first: look at it in Home Assistant before you accept. A scene with a switch is added without
-  a question: this switch may be a gate or a heater too.
-- **A room without scenes** shows its devices at once.
-- **To start from a room that exists**, click **Copy** on its page: its scenes and its devices are copied too.
-- **To move the rooms or the lines**, type in **Order** the number of the place where each one goes, then **Save**.
+PSM reads Home Assistant every minute: a scene, a light or a room that you add, rename, move or delete there changes on
+the phones too. **Refresh**, in **Home Assistant Settings**, does it now.
 
 Everybody who holds one of these phones controls the house, without a password. So choose the phones with care: with
 **On All Phones**, it is every phone of CUCM.
+
+### What comes by itself
+
+| In a room | What comes from Home Assistant |
+|---|---|
+| The scenes | those of this room that only control its lights; those of Philips Hue |
+| "All off" | the last of the scenes: one order that switches off all the lights of the room. It is there when the room has a scene, and no other line that does it. The page names the lights |
+| The devices | the groups of lights, then the lights |
+| The sensors | the temperature and the humidity that are chosen for this room in Home Assistant; else the sensor of this kind, when the room has only one |
+
+- **The rooms of Home Assistant** are what it calls areas. A device is in the area that is chosen for it, or for the
+  device that it is a part of.
+- **What is in no area** does not come: the page of the service says how many scenes and lights. Give them an area in
+  Home Assistant, or add them by hand.
+- **What has no unique identifier** in Home Assistant, such as a light of its file `configuration.yaml` without
+  `unique_id`, has no area and does not come either. Add it by hand.
+- **What is hidden or disabled** in Home Assistant, and the settings of a device, do not come. A hidden sensor does when
+  it is the temperature or the humidity that is chosen for the room.
+- **A room with nothing for the phones** is in the table, and not on the phones.
+
+### Change a room
+
+![Room Configuration: a bedroom that Home Assistant fills, with three scenes, the line that switches everything off, three devices, and what PSM asks to check](images/room.png)
+
+Click the name of a room. Change its name, its icon, its lines and their order, then **Save**. What you change stays,
+and Home Assistant goes on with the rest:
+
+- **A text or a name**: empty it to come back to the one of Home Assistant.
+- **A line that you remove** does not come back by itself. **Add Scenes** or **Add Devices** puts it back.
+- **A line that you add** with these two buttons stays, even when it is of another room.
+- **A new light** of the room goes after the others of its kind, and a new scene at the end, before "All off".
+- **To move the rooms or the lines**, type in **Order** the number of the place where each one goes.
+- **A room that you remove** does not come back by itself either. **Add Room** does it: choose it again in **Home
+  Assistant Area**, and it has what you changed in it.
+- **A room that is deleted in Home Assistant** leaves the phones. The page of the service says it, and keeps what you
+  changed for the day it comes back.
+- **To stop**, untick the server in **Automatic Rooms**: the rooms stay as they are, and no longer change with Home
+  Assistant. Tick it again to link them again.
+
+### What PSM asks you to check
+
+A switch may be a lamp, a gate or a heater, and a scene may control the whole house: PSM does not guess. **To Check**,
+on the page of a room, has what is in this room in Home Assistant and not on the phones, with the reason:
+
+- switches, fans and toggles. They are added with "Nothing" in **When Pressed**: the phones show their state, and switch
+  nothing. Choose "Switch On or Off" if the phones may do it;
+- a scene or a group that also controls another room, a switch, a fan or a toggle;
+- a scene whose content Home Assistant does not say: look at it there before you accept;
+- a scene in no area whose lights are all in this room.
+
+Tick what the phones may have, then **Save**. This holds for what the scene controls at this moment: if it later
+controls something more, it leaves the phones and waits here again. A scene that controls a lock, a shutter or a
+television has no check box: the phones never start it.
+
+### Fill a room by hand
+
+1. On the page of the service, click **Add Room**. Type the name of the room, and choose its icon. With several Home
+   Assistant servers, choose the one of this room. If the page has **Home Assistant Area**, leave it on "< None >".
+   **Save**.
+2. In **Scenes**, click **Add Scenes**. Tick the scenes of this room, then **Add Selected**.
+3. In **Devices**, click **Add Devices**. Tick the lights, the other devices and the sensors, then **Add Selected**.
+4. Correct what PSM proposes: the icon of each line, its text on the phone, its place. **Save**.
+
+- **To switch everything off with one line**, tick also a light in **Add Scenes**, or the light of Home Assistant that
+  is the group of the room. Here, it is only switched off, and it stays after the scenes: the list needs one. The page
+  names the lights of the group. Without a group in Home Assistant, make one there: a helper "Light group".
+- **A scene that also controls something else**, such as a lock, is not added. When Home Assistant does not say what a
+  scene controls, PSM asks first. A scene with a switch is added without a question: this switch may be a gate or a
+  heater too.
+- **To start from a room that exists**, click **Copy** on its page: its scenes and its devices are copied too.
+- **To have this room filled by Home Assistant later**, tick the server in **Automatic Rooms**, then this room in
+  **Show**; or choose its **Home Assistant Area**. It keeps its lines, and receives the others.
+
+### A phone for one room
+
+A phone that must control its own room and nothing else has a service of its own, made from the template "Home Assistant
+Room". The house must be in PSM, and does not have to be in CUCM.
+
+1. Open the page of the room, and click **Add Service**. The name and the room are filled in.
+2. Click **Save**, then [publish this service to CUCM](#publish-a-service-to-cucm), and subscribe the phone to it.
+
+![Service Configuration of one room: two phones are subscribed to it, and one of them may also open the whole house](images/one-room.png)
+
+- The phone opens the room at once. No address leads it to another room.
+- **Also Opens**, in **Phones**, says when a phone may open the house or another room too: by another subscription, a
+  choice in PSM, a menu, or a service on all the phones. Take this away to keep the phone in its room.
+- The room stays the one of the house: what changes there changes here. When its name changes, the one of the service
+  stays, here and in CUCM, and the page says so.
+- A room that is removed, or whose house is deleted, leaves this service with nothing: its phones say that it no longer
+  exists. PSM names the service: before, when it asks whether to delete the room or the house; after the Save, when you
+  tick **Remove** in the table of the rooms.
 
 ### The house on a phone
 
@@ -200,6 +284,7 @@ Everybody who holds one of these phones controls the house, without a password. 
 | **Back** | from the scenes to the room, from the room to the rooms. On the 8800, the key Back of the phone may go from the scenes to the rooms |
 | **Exit** | on the rooms: leaves the service |
 
+- **A room without scenes** shows its devices at once, and a room without devices its scenes.
 - **The icon of a device** says whether it is on or off. With a red cross, Home Assistant does not reach it. The
   phones without icons in their menus and those in black and white have a mark before the name: `[x]` on, `[  ]` off,
   `[?]` not available.

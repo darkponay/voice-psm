@@ -34,8 +34,9 @@ PSM's own sentences are in the language of the phone. Here they are in English.
 | "Not available now", "The service is starting." | PSM has just started for the first time, and has no list of phones yet; or it has never read CUCM's phone services, and nothing was chosen for this phone in PSM | Wait a minute. If it stays: `CUCM's phone services`, in `/health`, says [what is wrong](#the-services-in-cucm); `sudo -u voice-apps voice-apps phones` says what is wrong, and [Voice Apps' table](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#the-phones-that-the-applications-ask-for) what to do |
 | "Not available now", "CUCM does not say yet where this phone is." | CUCM does not answer Voice Apps, or has not yet | The same |
 | "Deleted" | The IP Phone Service of CUCM has the address of a menu or of a service that was deleted | Delete it too, or give it another address |
+| | It is the service of one room, and this room was removed, or deleted in Home Assistant, or its house was deleted | On the page of this service, choose another room |
 | "Home Assistant does not answer", "Home Assistant refuses PSM", "This account may not command", "No Home Assistant server", at the bottom of a room | The phone shows the lines of the room without their states, or with those from before the press | [The house](#the-house) |
-| "This service has no room yet.", "This room is empty." | No room, or no line, was added | [Add a house](use.md#add-a-house) |
+| "This service has no room yet.", "This room is empty." | No room, or no line, was added; or Home Assistant was never read, when it fills the rooms | [Add a house](use.md#add-a-house). **Last Answer**, in **Home Assistant Settings**, says why it was not read |
 | "This menu is empty." | The menu has no entry | Add some: [Add a menu](use.md#add-a-menu) |
 | "The weather is not available now." | Open-Meteo is off; or it does not answer, and PSM has no forecast of the last 6 hours for this city | [The weather](#the-weather). The phone asks again by itself every 15 minutes |
 | "The satellite picture is not available now." | EUMETSAT is off; or it does not answer, and PSM has no picture of the last 6 hours for this city at this distance. Just after a restart, it may also be too early | [The satellite](#the-satellite). The phone asks again by itself every 10 minutes |
@@ -126,7 +127,7 @@ At the bottom of a room, on the phone:
 | What the phone shows | Why | What to do |
 |---|---|---|
 | "Home Assistant does not answer" | This server does not reach it, or it answers too slowly: PSM waits 5 seconds | In Voice Apps Administration, **Test Connection** on the page of this server says more: [Voice Apps' table](https://github.com/darkponay/voice-apps/blob/main/docs/troubleshoot.md#the-connected-systems) |
-| "Home Assistant refuses PSM" | The token, or its user, was deleted in Home Assistant | Make another token, and type it in Voice Apps: PSM takes it within 30 seconds. With the same token, PSM asks again only after 5 minutes, as each refusal counts as a wrong login in Home Assistant. If the page of the room says "403 Forbidden", Home Assistant has banned this server after wrong tokens, and a new token changes nothing: take the address of this server out of the file `ip_bans.yaml` there, then restart Home Assistant |
+| "Home Assistant refuses PSM" | The token, or its user, was deleted in Home Assistant | Make another token, and type it in Voice Apps: PSM takes it within 30 seconds. With the same token, PSM asks again only after 5 minutes, or after **Refresh** when the server is ticked in **Automatic Rooms**: each refusal counts as a wrong login in Home Assistant. If the page of the room says "403 Forbidden", Home Assistant has banned this server after wrong tokens, and a new token changes nothing: take the address of this server out of the file `ip_bans.yaml` there, then restart Home Assistant |
 | "This account may not command" | The user of the token may look and change nothing | Make another user in Home Assistant, without administrator rights, and type its token in Voice Apps |
 | "No Home Assistant server" | The server of this room was deleted in Voice Apps | Open the page of the room, and choose another server |
 | "Press again" | The press came less than two seconds after the page, on its first line; or the page was no longer the last one that the phone received | Press again. Nothing was sent |
@@ -134,7 +135,7 @@ At the bottom of a room, on the phone:
 | "Floor lamp: not available" | Home Assistant does not reach this device, or no longer has it | Look at it in Home Assistant. If its identifier changed, add it again on the page of the room |
 | "Movie: started, not confirmed" | Home Assistant started the scene, and did not say how it ended | Press **Update** |
 | "Movie: perhaps in part", "All off: perhaps in part" | Home Assistant answered with an error: some lights may have changed | Its own log says which one failed |
-| "Movie: refused by PSM" | The scene now controls something else than lights, switches, fans and toggles; or Home Assistant no longer says what it controls | The page of the room says what. Take it out of the scene, or make a scene for the phones. A scene that does not say what it controls is accepted for one server: when the room goes to another one, take the scene out of the room, then add it again |
+| "Movie: refused by PSM" | The scene now controls something else than lights, switches, fans and toggles; or, in a room that Home Assistant fills, something more than when it came there; or Home Assistant no longer says what it controls | The page of the room says what. Take it out of the scene, or make a scene for the phones. A scene that does not say what it controls is accepted for one server: when the room goes to another one, take the scene out of the room, then add it again |
 | The icon of a device is right, and the light is not | Home Assistant believes it: it is between Home Assistant and the device | Look at the device in Home Assistant |
 | A scene has no check mark | Home Assistant does not know which scene is active, except for those of Philips Hue | [The house on a phone](use.md#the-house-on-a-phone) |
 | All the lights have the same icon | The page would have more than ten different icons, which the phones refuse | [What a phone receives](reference.md#what-a-phone-receives) |
@@ -143,6 +144,16 @@ On the pages:
 
 | What you see | Why | What to do |
 |---|---|---|
+| "Automatic Rooms could not be turned on. ..." | PSM could not read the rooms of this server. The reason follows | Correct it, then tick the server again |
+| **Last Answer**, in **Home Assistant Settings** | The last reading of the rooms failed: the phones have the rooms as they were before | "does not give its rooms": the reason follows, and it is the same as "Home Assistant does not answer", above. "refuses the token": the same as "Home Assistant refuses PSM". Then click **Refresh** |
+| "did not give its rooms in 20 seconds." | Home Assistant is slow, or is starting | Wait a minute, then click **Refresh** |
+| A scene or a light of Home Assistant is not in its room | It is in **To Check**; or it is in no area; or it is hidden, or a setting of a device | [What comes by itself](use.md#what-comes-by-itself). **Add Scenes** and **Add Devices** have it |
+| A scene that was on the phones is in **To Check** again | It now controls something more than when it was accepted | Look at the reason next to it, then tick it again or not |
+| "These ones have no place on the phones" | The room has more than 32 scenes or 31 devices | Remove those that the phones do not need |
+| "Not on the phones before this list has a scene" | These lights are only switched off there, which the first line never does | Nothing: they come back with the next scene. Or add one with **Add Scenes** |
+| "This room was called ..., and is now ..." | The room of this service has another name | Change the name of the service if you want, then **Save**: the message goes. CUCM needs [Update in CUCM](use.md#publish-a-service-to-cucm) then |
+| "The room of this service no longer exists: its phones say so." | It was removed in PSM, or deleted in Home Assistant | Choose another one, then **Save**; or delete the service |
+| "Home Assistant changed the lines of this room while this page was open." | A light or a scene came or left since you opened the page | What you typed is still there: look at the lines, then click **Save** |
 | "No Home Assistant server is set in Voice Apps Administration, System > Connected Systems." | Voice Apps has none, or PSM does not know it yet | Add it there, then wait 30 seconds |
 | "... was not added: it also controls lock.front." | The phones may not start this scene | Take the lock out of the scene, or make a scene for the phones |
 | "Home Assistant does not say what these scenes control." | The integration that made the scene does not give this list | Look at the scene in Home Assistant, then accept or not |
@@ -212,6 +223,8 @@ and the pictures of the services.
 | `Open-Meteo does not answer (ConnectError)` | [The weather](#the-weather). It is written once, then `Open-Meteo answers again` |
 | `SEP00AA00000001, room “Living Room”: on light.floor_lamp: on` | a press on a phone: what it asked for, then what Home Assistant shows |
 | `SEP00AA00000001 pressed the first line too soon after its list: nothing was sent` | "Press again": [The house](#the-house) |
+| `SEP00AA00000001 asked for the service 5, whose room no longer exists` | the service of one room, without its room: choose another one on its page |
+| `“Home” did not give its rooms as Home Assistant does.` | something else answered, or this version of Home Assistant answers in another way. What was read before stays |
 | `scene.movie is not started: it also controls lock.front` | "refused by PSM": [The house](#the-house) |
 | `Home Assistant: “Home” does not answer: ...` | [The house](#the-house). It is written once, then `“Home” answers again` |
 | `EUMETSAT does not answer (ConnectError)` | [The satellite](#the-satellite). It is written once, then `EUMETSAT answers again` |
