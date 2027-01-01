@@ -29,12 +29,13 @@ from voiceapps_client.forms import Cell, Fact, Field, Group, Row
 from voiceapps_client.lists import Column, ListRow
 from voiceapps_client.pages import SAVE, Button, add_new, delete, list_buttons
 
-from voicepsm import satellite
+from voicepsm import rooms, satellite
 from voicepsm.phone.xml import LONGEST_TITLE
 from voicepsm.store import Catalog, NameTaken, NewPicture, Service
 from voicepsm.templates import TEMPLATES, VIEWS, Template
 from voicepsm.weather import Place, WeatherError
-from voicepsm.web.common import FORM_SIZE, PICTURE, SERVICE, WHOLE, Text, path_of
+from voicepsm.web.common import FORM_FIELDS, FORM_SIZE, PICTURE, SERVICE, WHOLE, Text, path_of
+from voicepsm.web.rooms import NO_SERVER, order_field, ticked
 
 log = logging.getLogger(__name__)
 
@@ -101,12 +102,12 @@ class ServicePages:
     # ----- one service ------------------------------------------------------------------------------------------------
 
     def _service_page(self, session: Session, catalog: Catalog, service: Service, status: int = 200, *,
-                      typed: forms.Typed | None = None, places: Iterable[Place] = (), away: Iterable[str] = (),
+                      typed: forms.Typed | None = None, places: Iterable[Place] = (), away: Iterable[str] = (), rooms_away: Iterable[int] = (),
                       picture_error: str = "", sent: bool = False, copy: Service | None = None,
                       messages: Iterable[tuple[str, str]] = ()) -> Response:
         """`service`: as it is saved; a new one has the id 0. `copy`: the service that a new one is a copy of. `places`: those that
-        have the name of the city, to choose one. The others are of a form that is shown again: what was typed, the phones that
-        were ticked, was a file sent with it?"""
+        have the name of the city, to choose one. The others are of a form that is shown again: what was typed, the phones and the
+        rooms that were ticked, was a file sent with it?"""
         template = TEMPLATES[service.template]
         shown = {f.key: forms.as_text(f, getattr(service, f.key)) for f in FIELDS}
         shown |= {f.key: forms.as_text(f, service.fields.get(f.key, FIRST_VALUES.get(f.key))) for f in template.fields}
@@ -120,7 +121,7 @@ class ServicePages:
         frames: list[tuple[str, list[Any]]] = [(name, [
             (Text if field.kind == "pem" else Row)(field, shown[field.key], errors.get(field.key, "")) for field in fields])
             for name, fields in template.groups]
-        rows = frames[0][1]
+        rows = frames[0][1] if frames else []
         if template.picture:
             rows[:0] = self._picture_rows(catalog, service, picture_error, required=True, sent=sent)
         places = list(places)
@@ -132,9 +133,14 @@ class ServicePages:
                 Cell("Choose another place with this name", to=f"{path_of(service.ref)}?places=1"),) if service.id else ""))
         groups: list[Group] = [Group("Service Information", info), *(Group(name, rows) for name, rows in frames)]
         messages = list(messages)
+        if template.key == rooms.TEMPLATE:
+            groups.append(self._rooms_group(service, typed, rooms_away))
+            if not self.state.houses:
+                messages.append(("warning", NO_SERVER))
         if errors or picture_error:
             wrong = {**errors, **({PICTURE.key: picture_error} if picture_error else {})}
-            wanted = [*FIELDS, PICTURE, *template.fields, place_field(places)]
+            wanted = [*FIELDS, PICTURE, *template.fields, place_field(places),
+                      *(order_field(n) for n in range(1, len(service.fields.get("rooms", ())) + 1))]
             messages.append(("error", forms.refused(wrong, wanted, new=not service.id)))
         if typed is None and template.key == "weather":
             ticked = {view.key for view in VIEWS if shown[view.key] == "1"}
@@ -227,7 +233,8 @@ class ServicePages:
 
     async def save_service(self, request: Request) -> Response:
         id = request.path_params["id"]
-        session, form, refused = await self._posted(request, back=f"{SERVICE.path}/{id}", max_files=1, max_size=FORM_SIZE)
+        session, form, refused = await self._posted(request, back=f"{SERVICE.path}/{id}", max_files=1, max_fields=FORM_FIELDS,
+                                                    max_size=FORM_SIZE)
         if refused is not None:
             return refused
         picture, problem = await self._uploaded(form)
@@ -269,15 +276,22 @@ class ServicePages:
             if form.get("copied") != forms.digest(now):
                 return self._service_page(session, catalog, self._copy_service(now), 409, copy=now, messages=[
                     ("error", texts.changed_meanwhile(f"“{now.name}”", now.set_by))])
+        if template.key == rooms.TEMPLATE:
+            values["rooms"] = rooms.with_rooms(saved, self._read_rooms(form, saved, typed)).fields["rooms"]
+            if typed.absent:
+                return self._refuse(400, "The form is not complete.")
         again: dict[str, Any] = {"typed": typed, "places": places, "away": form.getlist("remove-phone"), "sent": picture is not None,
-                                 "copy": copy}
+                                 "copy": copy, "rooms_away": ticked(form, "remove-room")}
         if typed.errors or picture_error:
             return self._service_page(session, catalog, saved, 400, picture_error=picture_error, **again)
         if template.city and values["place"] is None:
             return self._service_page(session, catalog, saved, 200, messages=[("warning", SEVERAL)], **again)
         service = dataclasses.replace(saved, name=typed.values["name"], about=typed.values["about"], fields=values)
         gone = self._phones_to_remove(form, catalog, saved.ref) if saved.id else []
+        more = "/rooms/new" if form.get("action") == "room" else ""  # the button Add Room
         if service == saved and saved.id and not picture and not gone:
+            if more:
+                return self._redirect(path_of(saved.ref) + more)
             session.flash.append(("info", texts.NO_CHANGE))
             return self._redirect(path_of(saved.ref))
         id = saved.id
@@ -292,7 +306,7 @@ class ServicePages:
         log.info("%s %s the service %d (%s, %s)%s", session.userid, "changed" if saved.id else "added", id, service.name,
                  template.name, f", taken away from {', '.join(gone)}" if gone else "")
         session.flash.append(("info", texts.UPDATED if saved.id else texts.ADDED))
-        return self._redirect(f"{SERVICE.path}/{id}")
+        return self._redirect(f"{SERVICE.path}/{id}{more}")
 
     async def _place(self, form: Any, saved: Service, typed: forms.Typed) -> tuple[Place | None, list[Place]]:
         """(the place of the city that was typed, those to choose from); a mistake goes to typed.errors."""

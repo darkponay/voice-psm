@@ -11,6 +11,10 @@ A menu on a picture is chosen with a finger only: the guide gives it touch areas
 that the guide says have a pointer. The others that show pictures receive the picture with the entries' numbers, and a
 softkey that opens the list.
 
+`letters` and `large_icons` are PSM's own choice, from the phones themselves: the smallest letters on a picture are about as large as
+the smallest ones that the phone writes, so that they are read at the same distance; an 8800 draws an icon in a place of 36 x 36
+points, the others in one of 18 x 18, the size that the guides give.
+
 The letters. Every model shows ISO 8859-1. The guide 9.1(1) ("Accept-Charset") says of the 7905, 7911, 7912, 7940, 7941, 7960,
 7961, 7970 and 7971 that they show the letters of their locale. It does not name the other 6900 and 7900: PSM sends them only
 what is sure.
@@ -38,6 +42,18 @@ class Model:
     bits: int = 0  # of a pixel; 0: the guides do not say
     latin: bool = False  # it receives ISO 8859-1 only: see latin_only()
     one_line: bool = False  # of the title and the line at the bottom, it shows only the second one
+    letters: int = 13  # the smallest ones on a picture, in points
+    large_icons: bool = False  # 36 x 36 points
+    two_keys: bool = False  # it shows two softkeys: the first one, and "Options" that holds the others
+
+    @property
+    def icon_side(self) -> int:
+        return 36 if self.large_icons else 18
+
+    @property
+    def state_icons(self) -> bool:
+        """Does an icon say how a lamp is? Not in black and white."""
+        return self.icons and self.look != BLACK_AND_WHITE
 
     @property
     def shows(self) -> str:
@@ -56,7 +72,7 @@ MODELS = (
     Model(("7811", "7821", "7841", "7861"), icons=True, look=BLACK_AND_WHITE),
     Model(("7832",), icons=True, look=GRAYS),
     Model(("7905", "7906", "7911", "7912", "7931"), look=GRAYS, latin=True),
-    Model(("7921", "7925", "7926"), pictures=True, size=(176, 140), look=COLOR, bits=16, latin=True),
+    Model(("7921", "7925", "7926"), pictures=True, size=(176, 140), look=COLOR, bits=16, latin=True, two_keys=True),
     Model(("7937",), size=(255, 128), look=GRAYS, bits=2, latin=True),
     Model(("7940", "7960"), size=(133, 65), look=GRAYS, bits=2, latin=True),
     Model(("7941", "7942", "7961", "7962"), pictures=True, icons=True, size=(298, 144), wide=(320, 144), look=GRAYS, bits=4,
@@ -66,14 +82,14 @@ MODELS = (
           latin=True),
     Model(("7975",), pictures=True, touch=True, icons=True, size=(298, 168), wide=(320, 168), look=COLOR, bits=16, latin=True),
     Model(("IP Communicator",), pictures=True, touch=True, icons=True, size=(298, 168), look=COLOR, bits=24, latin=True),
-    Model(("8811",), pictures=True, icons=True, size=(559, 265), look=GRAYS),
-    Model(("8821",), pictures=True, icons=True, size=(240, 215), look=COLOR, bits=24),
+    Model(("8811",), pictures=True, icons=True, size=(559, 265), look=GRAYS, letters=18, large_icons=True),
+    Model(("8821",), pictures=True, icons=True, size=(240, 215), look=COLOR, bits=24, letters=16),
     Model(("8831",), size=(396, 162), look=BLACK_AND_WHITE),
-    Model(("8832",), pictures=True, icons=True, size=(480, 128), look=COLOR, bits=24),
-    Model(("8841", "8845", "8851", "8861", "8865"), pictures=True, icons=True, size=(559, 265), look=COLOR, bits=24),
-    Model(("8875",), pictures=True, icons=True, size=(696, 312), look=COLOR, bits=24),
-    Model(("8941", "8945", "8961", "9951", "9971"), pictures=True, icons=True, size=(498, 289), look=COLOR, bits=24),
-    Model(("9821",), pictures=True, icons=True, size=(240, 246), look=COLOR, bits=24),
+    Model(("8832",), pictures=True, icons=True, size=(480, 128), look=COLOR, bits=24, letters=16, large_icons=True),
+    Model(("8841", "8845", "8851", "8861", "8865"), pictures=True, icons=True, size=(559, 265), look=COLOR, bits=24, letters=18, large_icons=True),
+    Model(("8875",), pictures=True, icons=True, size=(696, 312), look=COLOR, bits=24, letters=20, large_icons=True),
+    Model(("8941", "8945", "8961", "9951", "9971"), pictures=True, icons=True, size=(498, 289), look=COLOR, bits=24, letters=18),
+    Model(("9821",), pictures=True, icons=True, size=(240, 246), look=COLOR, bits=24, letters=16),
 )
 UNKNOWN = Model(())  # what almost every model accepts: menus and texts
 

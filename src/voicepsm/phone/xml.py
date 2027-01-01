@@ -26,7 +26,7 @@ _ESCAPES = str.maketrans({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
 # What ISO 8859-1 does not have, and that people type or paste; the other letters lose their accent.
 _LATIN = str.maketrans({"’": "'", "‘": "'", "‚": ",", "“": '"', "”": '"', "„": '"', "–": "-", "—": "-", "…": "...", "œ": "oe",
                         "Œ": "OE", "€": "EUR", "•": "-", "\u202f": " ", "\u2009": " ", "ł": "l", "Ł": "L",
-                        "\u2010": "-", "\u2011": "-", "\u2212": "-"})
+                        "\u2010": "-", "\u2011": "-", "\u2212": "-", "\u03bc": "\u00b5"})
 
 
 @dataclass(frozen=True)
@@ -79,18 +79,21 @@ def _object(name: str, title: str, prompt: str, inside: str, keys: Sequence[Soft
     return f"{_DECLARATION}<{name}{window}><Title>{_text(title, LONGEST_TITLE)}</Title>{line}{inside}{softkeys}</{name}>"
 
 
-def menu(title: str, prompt: str, items: Sequence[Item]) -> str:
+def menu(title: str, prompt: str, items: Sequence[Item], keys: Sequence[SoftKey] = ()) -> str:
     return _object("CiscoIPPhoneMenu", title, prompt, "".join(
         f"<MenuItem><Name>{_text(item.name, LONGEST_NAME)}</Name><URL>{_url(item.url)}</URL></MenuItem>"
-        for item in items[:MAX_ENTRIES]))
+        for item in items[:MAX_ENTRIES]), keys)
 
 
-def icon_menu(title: str, prompt: str, items: Sequence[Item], icons: Sequence[str]) -> str:
-    """`icons`: the address of each picture, in the order of their indexes."""
+def icon_menu(title: str, prompt: str, items: Sequence[Item], icons: Sequence[str], keys: Sequence[SoftKey] = ()) -> str:
+    """`icons`: the address of each picture, in the order of their indexes. A phone refuses the whole page when it has an entry or
+    an icon too many."""
+    if len(icons) > MAX_ICONS:
+        raise ValueError(f"more than {MAX_ICONS} icons")
     return _object("CiscoIPPhoneIconFileMenu", title, prompt, "".join(
         f"<MenuItem><IconIndex>{item.icon}</IconIndex><Name>{_text(item.name, LONGEST_NAME)}</Name>"
-        f"<URL>{_url(item.url)}</URL></MenuItem>" for item in items) + "".join(
-        f"<IconItem><Index>{index}</Index><URL>{_url(url)}</URL></IconItem>" for index, url in enumerate(icons)))
+        f"<URL>{_url(item.url)}</URL></MenuItem>" for item in items[:MAX_RICH_ENTRIES]) + "".join(
+        f"<IconItem><Index>{index}</Index><URL>{_url(url)}</URL></IconItem>" for index, url in enumerate(icons)), keys)
 
 
 def _picture(url: str) -> str:

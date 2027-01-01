@@ -7,7 +7,7 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
 ## Before you begin
 
 - Voice Apps is installed on the server and set up:
-  https://github.com/darkponay/voice-apps, version 1.4.1 or later (its
+  https://github.com/darkponay/voice-apps, version 1.5.0 or later (its
   [Set up](https://github.com/darkponay/voice-apps/blob/main/docs/setup.md)).
 - Voice Apps' account in CUCM has three roles: "Standard AXL API Access", "Standard CCM Admin Users" and "Standard
   SERVICEABILITY Read Only". They say where the phones are, and the first one lets PSM read the phone services and
@@ -19,6 +19,8 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
   (Python's libraries). For the cities of the weather and of the satellite, also `geocoding-api.open-meteo.com`. For
   the weather, `api.open-meteo.com`, or `customer-api.open-meteo.com` with an API Key of Open-Meteo. For the
   satellite, `view.eumetsat.int`.
+- For the rooms of a house: a Home Assistant server that this server reaches, and a user there, without administrator
+  rights, for its token. It may wait: [Add a house](use.md#add-a-house).
 - The phones reach the server on port 80, and find its name in the DNS.
 - The phones keep their own address up to this server. When a router or a proxy puts another one in its place, PSM
   refuses them.
@@ -33,7 +35,7 @@ The examples use `svc.example.net` for the server. Put your own name in its plac
    `https://github.com/darkponay/voice-psm`
 
 3. The page says what it found. Click **Install**, and wait for "Installation Status" to say "Installation successful:
-   Phone Services Manager 0.4.0 is installed and running." (with the version you install). You may leave the page
+   Phone Services Manager 0.5.0 is installed and running." (with the version you install). You may leave the page
    meanwhile: the installation goes on.
 
 It takes a minute or two. Apache restarts at the end: every application of the server is unreachable for a few
@@ -62,6 +64,8 @@ The same on the server's command line, as root: `voice-apps-install https://gith
    [Subscribe the phones](use.md#subscribe-the-phones).
 
 **System > Settings** has the units of the weather, and turns the weather and the satellite off.
+
+The lights of the house on the phones: [Add a house](use.md#add-a-house).
 
 The pages have the same steps in their help: **Help > Contents**, then "PSM Administration Overview", "To begin".
 
@@ -128,7 +132,9 @@ userdel voice-psm                                # and its group, voice-psm (www
 ```
 
 - **The services and the menus** go with `/var/lib/voice-psm`. Only root can read the copy in `/root`: it holds the
-  password of Voice Apps' account in CUCM, and Open-Meteo's key if there is one.
+  password of Voice Apps' account in CUCM, the passwords and the tokens of the connected systems, such as Home
+  Assistant, and Open-Meteo's key if there is one.
+- **In Home Assistant**, delete the token if no other application of the server uses it.
 - If `database.path`, in `/etc/voice-psm/config.toml`, names another folder, copy or delete that database by hand.
 - **What is shared stays**: Voice Apps, its Apache sites, CUCM's images, the other applications and the Debian
   packages.

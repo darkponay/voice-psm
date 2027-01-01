@@ -1,0 +1,57 @@
+<h2>Rooms of a House</h2>
+{%- import "voiceapps/fields.html" as kit with context %}
+<p>A service made from the template “Home Assistant” puts a house on the phones: first its rooms; in a room, the line <b>Scenes</b>,
+then the devices. A press on a scene starts it, and a press on a device switches it on or off. The same service can have rooms of
+several Home Assistant servers. One service is enough for the house: only this one is published to CUCM.</p>
+
+<h3>To add a house</h3>
+<ol>
+  <li>In Voice Apps Administration, System > <a href="{{ apps_help }}/systems">Connected Systems</a>, add the Home Assistant server,
+    with the token of a user who is not an administrator of Home Assistant.</li>
+  <li>Here, Services > Services, <b>Add New</b>, choose “Home Assistant”, then <b>Next</b>. Type a name such as “House”, then
+    <b>Save</b>.</li>
+  <li><b>Add Room</b>: type its name, choose its icon and its server, then <b>Save</b>.</li>
+  <li><b>Add Scenes</b>, then <b>Add Devices</b>: tick what the phones may use, then <b>Add Selected</b>.</li>
+  <li>Back on the page of the service, <b>Publish to CUCM</b>, then subscribe the phones in CUCM.</li>
+</ol>
+<p><b>Add Room</b>, <b>Add Scenes</b> and <b>Add Devices</b> save the page that they are on first. A service has {{ most_rooms }} rooms at
+most; a room has {% for part in parts %}{{ part.most }} {{ part.names|lower }}{% if not loop.last %} and {% endif %}{% endfor %} at most:
+a phone shows no more lines.</p>
+
+<h3>Room Information</h3>
+{{ kit.descriptions(room) }}
+
+<h3>Scenes and Devices</h3>
+{{ kit.descriptions(line) }}
+<dl>
+  <dt>Scenes</dt>
+  <dd>The scenes of Home Assistant, in a list of their own that the first line of the room opens. A room without a scene shows its
+    devices at once. A light that is added here, or a group of lights, is a line that only switches off, such as “All off”: it stays
+    after the scenes, and the page names the lights that it switches off.</dd>
+  <dt>The scenes that the phones cannot start</dt>
+  <dd>Those that control something else than lights, switches, fans and toggles, such as a lock: PSM does not add them, and looks at
+    it again each time that a phone starts a scene. When Home Assistant does not say what a scene controls, PSM asks you before it
+    adds the scene. The scenes of a Philips Hue bridge need no question: they control lights only. Nor does a scene with a switch: look
+    at what this switch is, as it may be a gate or a heater.</dd>
+  <dt>Devices</dt>
+  <dd>Lights, switches, fans and toggles; and sensors, whose value is shown. Shutters, locks, alarms and cameras are not proposed.</dd>
+  <dt>Entity</dt>
+  <dd>The name in Home Assistant and its identifier. Under it, what is wrong now: “Not in Home Assistant now” for an entity that was
+    deleted or has another identifier, “Not available now” for a device that is not reachable.</dd>
+</dl>
+
+<h3>On the phones</h3>
+<p>The icon of a device says whether it is on or off; a red cross, that Home Assistant cannot reach it. The phones without icons in their
+menus, and those in black and white, have a mark before the name: <code>[x]</code> on, <code>[&nbsp;&nbsp;]</code> off,
+<code>[?]</code> not available. The softkey <b>Update</b> shows the states of the moment: a page that stays on the screen does not
+change by itself.</p>
+<p>After a press, the line at the bottom says what was done, as Home Assistant shows it: “Floor lamp: on”. A check mark on a scene says
+that it is the active one. Home Assistant only knows it for the scenes of Philips Hue. For the others, the phone says “scene started”,
+and no more.</p>
+<p>After each page, the first line of the phone is selected. When this line controls something, a press that comes less than two
+seconds after the page is not obeyed: the phone says “Press again”.</p>
+
+<h3>Who controls the house</h3>
+<p>Every person who holds a phone that may open the service, without a password: choose the phones with care. With <b>On All Phones</b>,
+it is every phone of CUCM. The phones can only use the lines of the rooms. But the token that is set in Voice Apps can do everything in
+Home Assistant, the locks and the alarms too, whoever its user is: PSM keeps it in its database.</p>

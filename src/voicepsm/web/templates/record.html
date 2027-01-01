@@ -1,7 +1,7 @@
 {% extends "voiceapps/form.html" %}
-{#- The page of a menu, of a service or of a phone: the kit's groups, with three things that it does not have (web/common.py): a
-    file to upload (File), a text of several lines in the letters of the page (Text), and a small table whose cells are fields
-    (Table). Its last field, "whole", says that the page was all there when its form was sent. -#}
+{#- The page of a menu, of a service, of a room or of a phone: the kit's groups, with four things that it does not have (web/common.py):
+    a file to upload (File), a text of several lines in the letters of the page (Text), an icon of the phones (IconRow, IconCell), and a
+    small table whose cells are fields (Table). Its last field, "whole", says that the page was all there when its form was sent. -#}
 {% macro problem(row) -%}
 {% if row.error %}<div class="problems" id="{{ row.field.name }}-problem">{{ row.error }}</div>{% endif %}
 {%- endmacro %}
@@ -9,9 +9,15 @@
 form="pageform"{% if row.star %} aria-required="true"{% endif %}{% if row.error %} aria-invalid="true" aria-describedby="{{ row.field.name }}-problem"{% endif %}{% if row.field.name == focus %} autofocus{% endif %}
 {%- endmacro %}
 
+{#- It says nothing more than the words beside it. #}
+{% macro icon(key) -%}
+<img class="phone-icon" src="{{ base }}/icons/{{ key }}" width="18" height="18" alt="">
+{%- endmacro %}
+
 {#- A field alone in a cell: its label is for a screen reader. #}
 {% macro entry(row) -%}
 {%- set f = row.field -%}
+{%- if row.picture is defined %}{{ icon(row.picture) }} {% endif -%}
 {%- if f.kind == "choice" -%}
 <select name="{{ f.name }}" aria-label="{{ f.label }}" {{ attributes(row) }}>
   {%- for title, inside in f.options %}
@@ -38,6 +44,11 @@ form="pageform"{% if row.star %} aria-required="true"{% endif %}{% if row.error 
 {{ row.text }}</textarea>{% endif %}
         {{- problem(row) }}{% if row.note or f.note %}<div>{{ row.note or f.note }}</div>{% endif %}</td>
     </tr>
+{%- elif row.picture is defined %}
+    <tr>
+      <td><label for="{{ row.field.name }}">{{ row.field.label }}</label>{{ kit.star(row) }}</td>
+      <td>{{ icon(row.picture) }} {{ kit.input(row) }}{{ problem(row) }}</td>
+    </tr>
 {%- elif row.field is defined %}{{ kit.field_row(row) }}{% else %}{{ kit.fact_row(row) }}{% endif %}
 {%- endmacro %}
 
@@ -51,7 +62,7 @@ form="pageform"{% if row.star %} aria-required="true"{% endif %}{% if row.error 
     <tr class="content-grid-stripe-{{ loop.cycle("dark", "light") }}">{% for c in cells %}<td>
       {%- if c.field is defined %}{{ entry(c) }}
       {%- elif c.tick is defined %}<input type="checkbox" name="{{ c.tick }}" value="{{ c.value }}" aria-label="{{ c.label }}" form="pageform"{% if c.ticked %} checked{% endif %}>
-      {%- else %}{{ kit.value(c) }}{% endif %}</td>{% endfor %}</tr>
+      {%- else %}{% if c.picture is defined %}{{ icon(c.picture) }} {% endif %}{{ kit.value(c) }}{% endif %}</td>{% endfor %}</tr>
     {%- else %}
     <tr><td colspan="{{ group.columns|length }}">{{ group.empty }}</td></tr>
     {%- endfor %}
@@ -69,7 +80,7 @@ form="pageform"{% if row.star %} aria-required="true"{% endif %}{% if row.error 
 {% block groups %}
 {%- for group in groups %}
 {%- if group.cells is defined %}{{ table(group) }}
-{%- elif group.rows|selectattr("accept", "defined")|list or group.rows|selectattr("lines", "defined")|list %}
+{%- elif group.rows|selectattr("accept", "defined")|list or group.rows|selectattr("lines", "defined")|list or group.rows|selectattr("picture", "defined")|list %}
 <fieldset>
   <legend role="heading" aria-level="3">{{ group.legend }}</legend>
   <table class="content-form" role="presentation">

@@ -9,10 +9,10 @@ from pathlib import Path
 import voiceapps_client
 from voiceapps_client import forms
 
-from voicepsm import ahead, cli, satellite, weather
+from voicepsm import ahead, cli, homeassistant, rooms, satellite, weather
 from voicepsm.cucm import axl, services
 from voicepsm.models import MODELS
-from voicepsm.phone import texts, xml
+from voicepsm.phone import house, texts, xml
 from voicepsm.server import DEFAULTS
 from voicepsm.templates import DISTANCES, TEMPLATES, VIEWS
 from voicepsm.web import common, menus, settings
@@ -72,6 +72,11 @@ def test_the_limits_are_the_ones_of_the_code():
     assert (services.EVERY, services.RETRY, services.AGAIN, services.PATIENCE, axl.PAUSE) == (15 * 60, 60, 10, 5, 35 * 60)
     assert satellite.MOST_FOLLOWED == 60 and ahead.EVERY == 30 and len(DISTANCES) == 5
     assert (DISTANCES[0], DISTANCES[-1]) == (125, 2000)
+    assert (f"{rooms.MOST_ROOMS} rooms; in a room, {rooms.MOST_SCENES} scenes and {rooms.MOST_DEVICES} devices. The text of a line has "
+            f"{rooms.LONGEST_TEXT} characters. The phone shows {xml.LONGEST_NAME} characters of a line with its value, and {xml.LONGEST_TITLE} ") in text
+    assert (house.TOO_SOON_SECONDS, house.LIST_SECONDS, homeassistant.PRESS_SECONDS, homeassistant.PATIENCE_SECONDS) == (2, 5, 5, 1.5)
+    assert (homeassistant.KEPT_SECONDS, homeassistant.PAUSE_SECONDS, homeassistant.LONGEST) == (60, 300, 16 * 1024 * 1024)
+    assert xml.MAX_ICONS == 10 and rooms.SWITCHED == ("light", "switch", "fan", "input_boolean")
 
 
 def test_what_the_phones_say_is_explained():
@@ -83,6 +88,12 @@ def test_what_the_phones_say_is_explained():
     trouble = flat(DOCS / "troubleshoot.md")
     for key in ("denied", "empty", "no_picture"):
         assert f'"{words[key]}"' in trouble, key
+    for key in ("no_rooms", "no_lines", "ha_down", "ha_refused", "ha_forbidden", "no_server", "press_again"):
+        assert f'"{words[key]}"' in trouble, key
+    for key in ("unsure", "lost", "maybe_started", "in_part", "unsafe"):
+        assert f': {words[key]}"' in trouble, key
+    for key in ("ha_down", "ha_refused", "ha_forbidden", "no_server", "unsure", "unsafe"):
+        assert words[key] in flat(HELP / "troubleshooting.html"), key
     for key in ("starting", "no_address"):
         assert words[key].split(". ")[0] in trouble
 
@@ -103,6 +114,9 @@ def test_the_messages_quoted_are_in_the_code():
                  "not-registered", "unknown-device", "Open-Meteo answers again", "HTTPS only.", "Form refused (wrong origin).",
                  "This form was already sent, or its page is too old: nothing was done again.", "The list of CUCM's phones was not read yet",
                  "Voice Apps is not installed on this server: install it first", "correct this line, then install again",
+                 "No Home Assistant server is set in Voice Apps Administration, System > Connected Systems.", "was not added: ", "it also controls ",
+                 "Home Assistant does not say what these scenes control.", "Not in Home Assistant now", "Not available now",
+                 " pressed the first line too soon after its list: nothing was sent", " is not started: ",
                  "voice-apps-update failed (above)", "The common login of this server does not answer"):
         assert text in code and text in flat(DOCS / "troubleshoot.md"), text
 
@@ -124,11 +138,11 @@ def test_what_is_in_bold_in_the_instructions_is_on_a_page():
     cucms = {"Device > Device Settings > Phone Services", "Service Name", "Service URL", "Service Category", "Service Type", "Enable",
              "Subscribe/Unsubscribe Services", "Subscribe", "System > Installed Applications", "Under the phone's Services key",
              "On a key of the phone", "System > General Settings", "Service URL", "Apply Config", "Update Subscriptions",
-             "Voice Apps Administration"}
+             "Voice Apps Administration", "Test Connection"}
     for name in ("use.md", "troubleshoot.md"):
         text = re.sub(r"\s+", " ", re.sub(r"```.*?```", "", (DOCS / name).read_text(encoding="utf-8"), flags=re.S))
         unknown = {b for b in re.findall(r"\*\*(.+?)\*\*", text) if b not in on_pages} - menus_ - cucms
-        assert all(b.startswith(("To ", "A menu in", "From ", "Logged", "Never ")) for b in unknown), (name, unknown)
+        assert all(b.startswith(("To ", "A ", "The icon ", "After a press", "Before", "From ", "Logged", "Never ", '"Press again"')) for b in unknown), (name, unknown)
 
 
 def test_no_name_of_a_real_place_is_in_the_repository():

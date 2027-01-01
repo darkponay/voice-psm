@@ -1,8 +1,10 @@
 """What the tests share: PSM as Apache, Voice Apps, CUCM, its phones and Open-Meteo see it, without any of them."""
 
 import io
+import json
 import re
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,6 +21,8 @@ from voiceapps_client.testing import PUBLISHER, FakeVoiceApps
 
 from voicepsm.config import Config
 from voicepsm.cucm.services import Cucm
+from voicepsm.homeassistant import HomeAssistant
+from voicepsm.rooms import TEMPLATE, Line, Room, with_rooms
 from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Service, Store
@@ -197,6 +201,95 @@ def service_url(id):
     return f"http://testserver/ui/phone/service/{id}?name=#DEVICENAME#"
 
 
+class FakeHomeAssistant:
+    """Answers in the place of Home Assistant: the states of a house, and the orders."""
+
+    def __init__(self):
+        self.states = {}  # an entity -> [its state, its attributes]
+        self.orders = []  # (the service, the entity)
+        self.reads = 0
+        self.status = {"GET": 200, "POST": 200}
+        self.down = False  # no connection
+        self.silent = False  # the orders are done without an answer
+        self.stuck = set()  # the entities that obey no order
+        self.does = {}  # a scene -> what it changes: {an entity: its state}
+        self.token = "a-token"
+        for id, state, more in (
+                ("light.living_ceiling", "on", {"friendly_name": "Living Room Ceiling"}),
+                ("light.living_floor", "off", {"friendly_name": "Living Room Floor Lamp"}),
+                ("light.living", "on", {"friendly_name": "Living Room", "entity_id": ["light.living_ceiling", "light.living_floor"]}),
+                ("switch.living_tv", "off", {"friendly_name": "TV Outlet", "device_class": "outlet"}),
+                ("fan.living", "unavailable", {"friendly_name": "Living Room Fan"}),
+                ("sensor.living_temperature", "20.46", {"friendly_name": "Living Room Temperature", "unit_of_measurement": "°C",
+                                                        "device_class": "temperature"}),
+                ("scene.living_movie", "2026-12-31T20:04:00+00:00", {"friendly_name": "Living Room Movie", "entity_id": ["light.living_ceiling"]}),
+                ("scene.living_reading", "unknown", {"friendly_name": "Living Room Reading",
+                                                     "entity_id": ["light.living_floor", "light.living"]}),
+                ("scene.leaving", "unknown", {"friendly_name": "Leaving", "entity_id": ["light.living", "lock.front"]}),
+                ("scene.device", "unknown", {"friendly_name": "From a Device"}),
+                ("lock.front", "locked", {"friendly_name": "Front Door"}),
+                ("automation.night", "on", {"friendly_name": "Night"})):
+            self.states[id] = [state, more]
+
+    def __call__(self, request):
+        assert request.url.host == "ha.example.net"
+        if self.down:
+            raise httpx.ConnectError("no route", request=request)
+        if request.headers.get("authorization") != f"Bearer {self.token}":
+            return httpx.Response(401, text="401: Unauthorized")
+        if self.status[request.method] not in (200, 500):
+            return httpx.Response(self.status[request.method], text="no")
+        if request.method == "GET":
+            assert request.url.path == "/api/states"
+            self.reads += 1
+            return httpx.Response(200, json=[{"entity_id": id, "state": state, "attributes": more, "last_changed": "", "context": {}}
+                                             for id, (state, more) in self.states.items()])
+        place, entity = request.url.path.removeprefix("/api/services/"), json.loads(request.content)["entity_id"]
+        self.orders.append((place, entity))
+        if entity in self.states and entity not in self.stuck:
+            changes = self.does.get(entity, {}) if place == "scene/turn_on" else {entity: place.rpartition("_")[2]}
+            if place == "scene/turn_on":
+                changes = {entity: f"2027-01-01T12:00:{len(self.orders):02}+00:00", **changes}
+            for id, state in changes.items():
+                self.states[id][0] = state
+        if self.silent:
+            raise httpx.ReadTimeout("too long", request=request)
+        return httpx.Response(self.status["POST"], json=[])
+
+
+LIVING = Room("aaaa1111", "Salon", "living", "", (
+    Line("scene.living_movie", "Living Room Movie", "Film", "movie", "start"),
+    Line("scene.living_reading", "Living Room Reading", "Lecture", "reading", "start"),
+    Line("light.living", "Living Room", "Tout éteindre", "off", "off")), (
+    Line("light.living_ceiling", "Living Room Ceiling", "Plafond", "ceiling", "switch"),
+    Line("light.living_floor", "Living Room Floor Lamp", "Lampadaire", "floor", "switch"),
+    Line("switch.living_tv", "TV Outlet", "Télé", "tv"),
+    Line("fan.living", "Living Room Fan", "Ventilateur", "fan", "switch"),
+    Line("sensor.living_temperature", "Living Room Temperature", "Température", "temperature")))
+KITCHEN = Room("bbbb2222", "Cuisine", "kitchen", "", (), (
+    Line("light.living_floor", "Living Room Floor Lamp", "Plan de travail", "bulb", "switch"),))
+
+
+@pytest.fixture
+def assistant():
+    return FakeHomeAssistant()
+
+
+@pytest.fixture
+def home(state, server, fake):
+    """A service with two rooms of the Home Assistant server that is set in Voice Apps. Returns what changes its rooms."""
+    service = Service(name="Maison", template=TEMPLATE)
+    id = state.store.save_service(with_rooms(service, ()), "bjones")
+    state.store.allow(f"service:{id}", ADDRESS)
+
+    def set_rooms(*rooms):
+        state.store.save_service(with_rooms(state.store.catalog().services[id], [
+            replace(room, server=room.server or fake.home) for room in rooms]), "bjones")
+
+    set_rooms(LIVING, KITCHEN)
+    return set_rooms
+
+
 @pytest.fixture
 def cucm():
     cucm = FakeCucm()
@@ -206,9 +299,10 @@ def cucm():
 
 @pytest.fixture
 def fake():
-    fake = FakeVoiceApps("voice-psm", phones=True, password=True)
+    fake = FakeVoiceApps("voice-psm", phones=True, password=True, systems=True)
     for name, ip, model, protocol, locale, about in PHONES:
         fake.add_phone(name, ip, model=model, protocol=protocol, locale=locale, description=about)
+    fake.home = fake.add_system("Home", "http://ha.example.net:8123")
     return fake
 
 
@@ -223,11 +317,11 @@ def eumetsat():
 
 
 @pytest.fixture
-def state(tmp_path, fake, meteo, eumetsat, cucm):
+def state(tmp_path, fake, meteo, eumetsat, cucm, assistant):
     config = Config(Path("config.toml"), tmp_path / "test.db", "/run/voice-psm/http.sock", f"{SITE}/ui")
     return State(config, Store(config.database), fake.client(), Weather(httpx.MockTransport(meteo)),
                  Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now),
-                 Cucm(config.phone_base_url, httpx.MockTransport(cucm)))
+                 Cucm(config.phone_base_url, httpx.MockTransport(cucm)), HomeAssistant(httpx.MockTransport(assistant)))
 
 
 @pytest.fixture

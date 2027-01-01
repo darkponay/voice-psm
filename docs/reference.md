@@ -15,8 +15,9 @@ They are set on **System > Settings**, kept in the database, and used at once, w
 | EUMETSAT | `satellite.on` | Enabled | "Disabled": nothing is sent to view.eumetsat.int, and the phones say that the picture is not available |
 | Language of an Unknown Locale | `phones.language` | English | English, French, German or Spanish: for the phones whose User Locale is another one |
 
-The connection to CUCM and its account, the administrators and the time zone are Voice Apps', the same for every
-application: **Navigation > Voice Apps Administration**. PSM takes a change there within 30 seconds.
+The connection to CUCM and its account, the Home Assistant servers and their tokens, the administrators and the time
+zone are Voice Apps', the same for every application: **Navigation > Voice Apps Administration**. PSM takes a change
+there within 30 seconds.
 
 `voice-psm settings` lists every setting and its value.
 
@@ -88,8 +89,9 @@ What PSM sends to each model, from Cisco's guides for developers. An empty cell:
   a letter of another alphabet. The 7905, 7911, 7912, 7940, 7941, 7960, 7961, 7970 and 7971 receive every letter when
   their User Locale is of another language, such as Russian: Cisco's guide says that they show the letters of their
   locale. It does not name the others.
-- **The title**: the 6921, 6941, 6945 and 6961 show the line at the bottom in place of the title. PSM sends them no
-  such line: the one of the weather is the last line of the text. A picture as large as the page covers the title,
+- **The title**: the 6921, 6941, 6945 and 6961 show the line at the bottom in place of the title. PSM sends them
+  such a line only in a house, after a press or when something is wrong: it then hides the name of the room. The one of
+  the weather is the last line of the text. A picture as large as the page covers the title,
   as on a 7975: that is why the weather has the name of its city on the drawing.
 
 ## The pages of the phones
@@ -100,8 +102,10 @@ They are at `http://svc.example.net/psm/phone/`, and each one has the name of th
 |---|---|
 | `menu/1` | a menu. With `&list=1`, as a list, whatever its kind |
 | `service/1` | a service; for the weather, the first of its pages. `&view=` gives another one: `days`, `hours`, `wind` or `satellite`; the first one again, if the service does not have it. For the satellite, `&at=202612301130` gives the picture of this time, in UTC, and `&around=250` this distance in kilometers |
+| `service/2` | for a house, its rooms. `&room=1a2b3c4d` gives a room, and `&show=scenes` its scenes. `&press=` is a press on a line: [The house](#the-house) |
 | `picture/menu/1`, `picture/service/1` | the picture of a menu or of a service, for the phone's model |
 | `icon/lamp` | an icon of the menus: the same for all, without a check |
+| `icon/bulb.on.18` | an icon of a house: its kind, its state (`on`, `off`, `lost`, `active` or nothing), its side in points, 18 or 36. Without a check too |
 
 ### Which phone is answered
 
@@ -124,6 +128,7 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | The weather | a drawing, with the name of the city | a text: a line for now and today, then one for each of the next three days |
 | Its two graphs | the next 48 hours, drawn | a text: a line for now, then one every three hours, with the temperature and the rain until the next line; or with the wind and its gusts. When it rains at 3 °C (37 °F) or less, the text says "Rain, snow": Open-Meteo gives both as water |
 | The satellite | the picture, with the borders, the city, the time and a scale | no softkey for it. "This phone does not show pictures." when the service has no other page |
+| A house | the rooms, a room or its scenes, with icons; the 7921, 7925 and 7926: as a list, with a mark before the names, `[x]`, `[  ]` or `[?]` | the same list with its marks; the 7832: the icons |
 | A text | the text | the same |
 | A picture | the picture | the text typed for them |
 
@@ -134,6 +139,12 @@ All of these, for the pages and for the pictures. The log says which one fails, 
   opens the first page, or is "Exit" when there is no other page, 4 and 5 are the zoom. A model that shows fewer of
   them puts the last ones behind a softkey of its own.
 - A phone keeps a menu, and "Exit" comes back to it. It does not keep the services: "Exit" leaves them.
+- **A house**: 1 is "Select", 2 is "Update" and 3 is "Back"; on the 7921, 7925 and 7926, "Back" is 2 and "Update" is 3.
+  The rooms have "Exit" in the place of "Back", and no "Update". The phone keeps the rooms, and no other list of a
+  house: these are true at one moment only. The 8811, 8832, 8841, 8845, 8851, 8861, 8865 and 8875
+  receive icons of 36 points, the others of 18.
+- **Ten different icons at most**: a phone refuses a page that has more. When a room needs more, each device has the
+  ordinary icon of its kind, with its state, and each scene the same icon.
 
 ### Limits
 
@@ -143,6 +154,8 @@ All of these, for the pages and for the pictures. The log says which one fails, 
 | A name, a title | 32 characters |
 | The text of an entry | 64 characters; 32 on a picture |
 | The text of a service | 4000 characters |
+| A house | 32 rooms; in a room, 32 scenes and 31 devices. The text of a line has 40 characters. The phone shows 64 characters of a line with its value, and 32 at the top and at the bottom: the name is cut, never the state or the value. The value of a sensor has 40 characters at most, with its unit |
+| What Home Assistant answers | 16 MB |
 | A picture that is sent | PNG or JPEG, 10 MB, 50 million points. It is kept at 1600 x 1200 points at most, with nothing but its points |
 | Phones shown on the page of a menu or of a service | 100: **Device > Phones** shows the others, except the device profiles, which only CUCM shows |
 
@@ -212,6 +225,35 @@ the address of this server: nothing of the phones or of their users. It asks for
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): the phones show "EUMETSAT / NASA" at the bottom of the
 page. The page **Help > About** has the whole sentence.
 
+## The house
+
+PSM asks Home Assistant over its REST interface: `GET /api/states`, and `POST /api/services/` for `turn_on` and
+`turn_off`. The servers and their tokens are those of Voice Apps.
+
+| What | When |
+|---|---|
+| The states of the house | each time that a phone opens a room or its scenes, and after each press. The phone waits 5 seconds at most |
+| The same, for the pages of PSM | when the page of a room is opened; kept for a minute |
+| An order | when a phone presses a line that controls something. It is sent once. PSM then looks at the states until they have changed, for a second and a half at most, and the phone shows them. All of it takes 5 seconds at most |
+| Home Assistant refuses the token | nothing more is sent to this server for 5 minutes, or until Voice Apps gives another token. When it only refuses the orders, the states are still asked for |
+
+**What a phone can do** in a house:
+
+- Switch on or off the lights, switches, fans and toggles (`input_boolean`) whose line says so. It asks for the
+  opposite of what it showed, never for "the other state".
+- Start the scenes of the room. Before each start, PSM reads what the scene controls, the groups opened: with anything
+  else than lights, switches, fans and toggles, nothing is sent. When Home Assistant does not say it, the scene starts
+  only if an administrator accepted it, or if it is one of a Philips Hue bridge.
+- Switch off the lights of a line "Switch Off".
+
+**A press** has a key in its address, which PSM makes for each line of each page. It is good once, for this phone, and
+only in the last page that it received. So a phone that asks twice, or that goes back to an old page, switches nothing
+again. The address does not name the device.
+
+**The active scene** has a check mark when Home Assistant knows it: the Philips Hue integration has a list "Scene" for
+each room since Home Assistant 2026.10, and the smart scenes of Hue say it themselves. The state of the other scenes is
+only the time of their last start. When two scenes of a room have the same name, no check mark is shown.
+
 ## Files and folders
 
 | Path | What it is |
@@ -221,11 +263,11 @@ page. The page **Help > About** has the whole sentence.
 | `/usr/local/bin/voice-psm` | the command, a link into this environment |
 | `/etc/voice-psm/config.toml` | the [configuration file](#configuration-file): root writes it, the group `voice-psm` reads it (mode 640) |
 | `/var/lib/voice-psm/` | the folder of the database, for the user `voice-psm` only (mode 700) |
-| `/var/lib/voice-psm/voice-psm.db`, `-wal`, `-shm` | the database: the menus, the services, their pictures, the phones chosen for them, the settings, the last copy of what Voice Apps and CUCM gave: the account in CUCM with its password, the phones, the phone services and their subscriptions |
+| `/var/lib/voice-psm/voice-psm.db`, `-wal`, `-shm` | the database: the menus, the services, their pictures, the phones chosen for them, the settings, the last copy of what Voice Apps and CUCM gave: the account in CUCM with its password, the connected systems with their passwords and tokens, the phones, the phone services and their subscriptions |
 | `/run/voice-psm/http.sock` | the socket where Apache reaches the service |
 | `/run/voice-apps.d/voice-psm/apps.sock` | the socket where PSM asks Voice Apps who is logged in, and gets CUCM's settings and phones |
 | `/etc/systemd/system/voice-psm.service` | the service |
-| `/etc/voice-apps.d/voice-psm.toml` | the product file: Voice Apps reads it for the login, the **Navigation** menu, and PSM's rights to CUCM's phones (`cucm_phones`) and to CUCM's account (`cucm_password`) |
+| `/etc/voice-apps.d/voice-psm.toml` | the product file: Voice Apps reads it for the login, the **Navigation** menu, and PSM's rights to CUCM's phones (`cucm_phones`), to CUCM's account (`cucm_password`) and to the connected systems (`connected_systems`) |
 | `/etc/apache2/svc.d/voice-psm.conf` | Apache, port 80: the pages of the phones; sends browsers to HTTPS |
 | `/etc/apache2/svc-ssl.d/voice-psm-ssl.conf` | Apache, port 443: the pages |
 | `/var/backups/voice-apps/voice-psm/` | Voice Apps' copy of the previous version and of its database |
@@ -245,6 +287,7 @@ that the installer replaced is kept next to it, as `.bak`.
 | this server | `geocoding-api.open-meteo.com` | TCP 443 | the cities of the weather and of the satellite |
 | this server | `api.open-meteo.com`, or `customer-api.open-meteo.com` with a key | TCP 443 | the weather |
 | this server | `view.eumetsat.int` | TCP 443 | the satellite |
+| this server | each Home Assistant server of a room | the port of its address, often TCP 8123 | the states of the house, the presses of the phones |
 | this server | the CUCM publisher | TCP 8443 | AXL, for PSM and for Voice Apps; RisPort70, for Voice Apps |
 | this server | GitHub and PyPI | TCP 443 | the installation and the upgrades only |
 
@@ -277,20 +320,25 @@ curl --unix-socket /run/voice-psm/http.sock http://localhost/health
 | `CUCM's phone services` | "no problem", or why PSM could not read them the last time |
 | `weather` | "no problem", "off", or why Open-Meteo gave no answer the last time |
 | `satellite` | the same, for EUMETSAT |
+| `Home Assistant` | "no server", "no problem", or why each server gave no answer the last time |
 
 ## Passwords and security
 
-- **The passwords**: Voice Apps gives PSM the password of its account in CUCM, and you may give it Open-Meteo's key.
-  Both are in the database as they are, not encrypted: only the user `voice-psm` and root can read it. Whoever reads a
-  copy of the database can read them: keep the backups as private. They are never shown on a page, never logged, and
-  never printed by a command.
+- **The passwords**: Voice Apps gives PSM the password of its account in CUCM, and the passwords and the tokens of all
+  its connected systems. You may give it Open-Meteo's key. They are in the database as they are, not encrypted: only the
+  user `voice-psm` and root can read it. Whoever reads a copy of the database can read them: keep the backups as
+  private. They are never shown on a page, never logged, and never printed by a command.
+- **The token of Home Assistant can control the whole house**, the locks and the alarms too: Home Assistant has no
+  smaller right, and a user without administrator rights has this one. It is still the one to choose, as it cannot
+  change Home Assistant itself. Only PSM limits [what a phone can do](#the-house).
+- **Nobody types a password on a phone**: whoever holds one that may open the house controls its lines.
 - **A password that CUCM refuses** counts toward locking the account, which every application shares. PSM then sends
   nothing for 35 minutes, unless it is restarted.
 - **PSM never sees the password of an administrator.**
 - **Between the phones and this server, nothing is encrypted**: the phones ask over HTTP. Somebody who listens to the
   network reads what the phones show.
 - **A phone is known by its address**, which is not a password: somebody who takes the address of a phone on its
-  network can open its menus. The checks are in [Which phone is answered](#which-phone-is-answered).
+  network can open its menus, and switch the lights that it may switch. The checks are in [Which phone is answered](#which-phone-is-answered).
 - **A picture that is sent is read and written again** before it is kept: nothing but its points stays, neither
   the place and the time that a camera writes, nor a comment.
 - **Every administrator** manages every menu, every service and every phone, and may publish a service to CUCM or delete
@@ -302,8 +350,8 @@ curl --unix-socket /run/voice-psm/http.sock http://localhost/health
 
 Voice Apps runs `deploy/install.sh`, as root. In this order:
 
-1. It stops before any change if Voice Apps is missing or older than its version 1.4.1 (level 10:
-   `voice-apps-update --require 10`), or if `/etc/voice-psm/config.toml` names another server.
+1. It stops before any change if Voice Apps is missing or older than its version 1.5.0 (level 11:
+   `voice-apps-update --require 11`), or if `/etc/voice-psm/config.toml` names another server.
 2. It creates the system user `voice-psm`.
 3. It copies the code to `/opt/voice-psm/src`. It installs Voice Apps' library and PSM in `/opt/voice-psm/venv`: their
    Python libraries come from PyPI. It links `/usr/local/bin/voice-psm`.

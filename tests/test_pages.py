@@ -7,7 +7,6 @@ from conftest import (
     COLOR_TOUCH,
     CORDLESS,
     LARGE,
-    LYON,
     ORIGIN,
     PARIS,
     PARIS_TEXAS,

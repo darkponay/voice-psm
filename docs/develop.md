@@ -1,8 +1,8 @@
 # Work on PSM
 
 PSM is a Python application (3.11 or later): Starlette and Jinja2 for the pages, Pillow for the pictures, httpx for
-CUCM's AXL, the weather and the satellite, SQLite for the data. To create an application of your own: [Create an
-application](https://github.com/darkponay/voice-apps/blob/main/docs/developers/README.md).
+CUCM's AXL, the weather, the satellite and Home Assistant, SQLite for the data. To create an application of your own:
+[Create an application](https://github.com/darkponay/voice-apps/blob/main/docs/developers/README.md).
 
 ## Run the tests
 
@@ -17,8 +17,8 @@ python3 -m venv .venv
 
 On Windows, the same with `.venv\Scripts\` in place of `.venv/bin/`.
 
-- No test needs a network, a CUCM or a phone: `tests/conftest.py` plays the phones, CUCM's AXL, Open-Meteo and EUMETSAT,
-  and `voiceapps_client.testing` plays Voice Apps.
+- No test needs a network, a CUCM or a phone: `tests/conftest.py` plays the phones, CUCM's AXL, Open-Meteo, EUMETSAT
+  and Home Assistant, and `voiceapps_client.testing` plays Voice Apps.
 - `python tests/show_pages.py` shows the pages in the browser of your own computer, with made-up menus. Its first
   lines say how to see what a phone receives.
 - `tests/test_docs_layout.py` checks the sections and the links of these documents. It is the same file in every
@@ -42,14 +42,22 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `templates.py` | the templates of the services, their fields, and the pages of the weather (`VIEWS`) |
 | `weather.py` | the questions to Open-Meteo |
 | `satellite.py` | the questions to EUMETSAT, and the pictures that a phone may show |
+| `rooms.py` | the rooms of a house and their lines, as they are kept; what a scene controls, which one is active |
+| `homeassistant.py` | the questions and the orders to Home Assistant, and the pause after a refused token |
+| `drawing.py` | how a sign or an icon is drawn: a black edge, a few shades, at any size |
+| `icons.py` | the icons of the house, with their states |
 | `ahead.py` | which cities and which maps are asked before a phone does, every half minute |
-| `pictures.py` | the pictures that are sent, those that PSM draws (the weather, the icons), and what it writes on those of the satellite |
+| `pictures.py` | the pictures that are sent, those that PSM draws (the weather, the icons of the menus), and what it writes on those of the satellite |
+| `sky.py` | the signs of the weather, by day and by night |
 | `graphs.py` | the graphs of the weather |
 | `phone/views.py` | the pages of the phones: who asks, and what this model receives |
+| `phone/house.py` | the pages of a house, and what a press does |
+| `phone/answers.py` | what they share: who asks, an address, an answer in Cisco's XML |
 | `phone/xml.py` | Cisco's XML objects |
 | `phone/texts.py` | PSM's own words on the phones, in four languages |
 | `web/views.py` | the application's name, menus and table of contents of the online help, and the About page |
 | `web/menus.py`, `web/services.py`, `web/phones.py`, `web/settings.py` | the pages of each menu |
+| `web/rooms.py` | the rooms on the page of their service, the page of a room, Add Scenes and Add Devices |
 | `web/cucm.py` | "CUCM Service" on the page of a service: its buttons and their questions |
 | `web/common.py`, `web/templates/record.html` | what the pages of the menus, of the services and of the phones share: a table of fields, a file, the phones, the deletions |
 | `web/templates/help/` | the online help, one template per topic |
@@ -69,6 +77,13 @@ Rules to keep:
 - **Nothing of the phones goes to Open-Meteo or to EUMETSAT**, nor to another service.
 - **A phone does not wait for a service outside**: `ahead.py` has it asked before, for the services that a phone may
   open, and for no other one.
+- **Nothing of a house is asked ahead**: a phone shows the states of the moment.
+- **Nothing of Home Assistant is in an address of a phone**: a line that acts has a key, good once, and the entity comes
+  from the service. An order is sent once, and what the phone says of it is what Home Assistant shows after it.
+- **No other kind of device without a decision**: `rooms.SWITCHED` says what a phone may switch, alone or with a scene.
+- **No text smaller than `Model.letters`** on a picture, for any model: when the place is missing, show less. The tests
+  measure each text of each page.
+- **No icon of Cisco**: those of `icons.py` are drawn by PSM. A new one is tried in color, in 4 grays and at 36 points.
 - **Ask Voice Apps for the phones, never CUCM.** It reads them once for every application. Only `cucm/services.py` asks
   CUCM, for what Voice Apps does not give: the phone services and their subscriptions.
 - **A write in CUCM has its question before**, and goes through `Cucm._write`: CUCM is read just before and just after,
@@ -101,18 +116,22 @@ PSM was written from Cisco's documents, and tested with phones and a CUCM played
 French, these work: a menu with icons, a line opened with Select or with its number, the weather, its graphs, the
 satellite pictures with five softkeys, their size and their colors, and the way back with "Exit". On a real Cisco 7925
 in French, the weather, its graphs and the satellite work; it often gets lost with the icons of a menu, and receives
-the list. To check with real phones:
+the list. On a real CUCM, these work: **Publish to CUCM**, with and without **On All Phones**, **Delete from CUCM** of a
+service without subscriptions, and a 7975 subscribed there that opens the weather. To check with a real CUCM and real
+phones:
 
-- **CUCM**: the reading of the phone services and of their subscriptions, **Publish to CUCM**, **Update in CUCM** and
-  **Delete from CUCM**, on a real CUCM; a phone that opens a service just after its subscription; a user logged in with
-  Extension Mobility.
+- **The house**, on any phone and with any Home Assistant: how long a room takes to come with its icons, which a phone
+  fetches one after the other at each page; their background; the softkeys and the way back; where the key Back of the
+  8800 goes; the check mark of a scene of Philips Hue.
+- **CUCM**: **Update in CUCM**; **Delete from CUCM** of a service with subscriptions; a phone that only its
+  subscription allows, and that opens the service just after it; a user logged in with Extension Mobility.
 - **Each other model**: the size of its page, the icons, how fast a picture comes.
 - **A menu on a picture**: the touch on a 7970, 7971, 7975 and IP Communicator; the numbers and the softkey **List**
   on the others.
 - **Whole Width of the Screen** (`WindowMode="Wide"`), on the phones 7941 to 7975.
 - **The pages of the weather**: the softkey of each page, at its place, on each model; the hours and the wind as texts
   on the small screens.
-- **The graphs of the weather**: are the thin lines and the small letters readable on each other screen?
+- **The pictures of the weather**: are the letters large enough, and the thin lines and the signs clear, on each screen?
 - **The satellite**, on the other models: how fast its pictures come, where the zoom is when only four softkeys are
   seen, how the clouds and the scale look in few colors.
 - **The refresh** of the weather, every 15 minutes, and of the satellite, every 10 minutes; what "Exit" goes back to

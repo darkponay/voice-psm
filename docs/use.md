@@ -14,7 +14,7 @@ Page**.
 |---|---|
 | **System > Settings** | the weather and its units, the satellite, the language of the phones whose locale PSM does not have |
 | **Services > Menus** | the menus: their entries, the phones that may open them, their address |
-| **Services > Services** | what the phones show: the weather of a city with its satellite picture, a text, a picture; each one in CUCM, and its phones |
+| **Services > Services** | what the phones show: the weather of a city with its satellite picture, the rooms of a house, a text, a picture; each one in CUCM, and its phones |
 | **Device > Phones** | CUCM's phones, and what each one may open |
 | **Device > Phone Models** | what each model can show |
 | **Help > Contents**, **Help > This Page** | the online help, in a window of its own |
@@ -38,6 +38,7 @@ The pictures in these documents show made-up data, with simple icons in place of
    | Template | What the phone shows |
    |---|---|
    | Weather | the weather of a city: now and the next three days, its graphs, the clouds around it: [its pages](#the-pages-of-the-weather) |
+   | Home Assistant | the rooms of a house, their scenes and their devices: [Add a house](#add-a-house) |
    | Text | a text, 4000 characters at most |
    | Picture | a PNG or JPEG picture; the phones without pictures show the text that you type for them |
 
@@ -152,6 +153,63 @@ A model that shows four softkeys has the two last ones on its second page of sof
 A picture that stays on the screen gives way to the last one after ten minutes. The satellite is above the
 equator, south of Ghana: it sees Europe but its far north, Africa, the Middle East, and a large part of South America.
 For a city that it does not see, PSM asks you to untick **Satellite Picture**.
+
+## Add a house
+
+A service made from the template "Home Assistant" shows the rooms of the house. In a room, the first line opens its
+scenes, and the devices follow. One service is enough for the whole house: only this one is published to CUCM.
+
+**Before**, in Voice Apps Administration, add the Home Assistant server and its token: [The connected
+systems](https://github.com/darkponay/voice-apps/blob/main/docs/use.md#the-connected-systems). PSM knows it within 30
+seconds.
+
+1. Open **Services > Services**, click **Add New**, choose "Home Assistant", then **Next**. Type a name, such as
+   "House", then **Save**.
+2. In **Rooms**, click **Add Room**. Type the name of the room, and choose its icon. With several Home Assistant
+   servers, choose the one of this room. **Save**.
+3. In **Scenes**, click **Add Scenes**. Tick the scenes of this room, then **Add Selected**.
+4. In **Devices**, click **Add Devices**. Tick the lights, the other devices and the sensors, then **Add Selected**.
+5. Correct what PSM proposes: the icon of each line, its text on the phone, its place. **Save**.
+6. Do the same for the other rooms, then, on the page of the service, [publish it to CUCM](#publish-a-service-to-cucm).
+
+![Room Configuration: a living room with two scenes, the line that switches everything off, and five devices](images/room.png)
+
+- **To switch everything off with one line**, tick also a light in **Add Scenes**, or the light of Home Assistant that
+  is the group of the room. Here, it is only switched off, and it stays after the scenes. The page names the lights of
+  the group. Without a group in Home Assistant, make one there: a helper "Light group".
+- **A switch, a fan or a toggle** is added with "Nothing" in **When Pressed**: the phones show its state, and switch
+  nothing. It may be a gate or a heater. Choose "Switch On or Off" if the phones may do it.
+- **A scene that also controls something else**, such as a lock, is not added. When Home Assistant does not say what a
+  scene controls, PSM asks first: look at it in Home Assistant before you accept. A scene with a switch is added without
+  a question: this switch may be a gate or a heater too.
+- **A room without scenes** shows its devices at once.
+- **To start from a room that exists**, click **Copy** on its page: its scenes and its devices are copied too.
+- **To move the rooms or the lines**, type in **Order** the number of the place where each one goes, then **Save**.
+
+Everybody who holds one of these phones controls the house, without a password. So choose the phones with care: with
+**On All Phones**, it is every phone of CUCM.
+
+### The house on a phone
+
+![The icons of a house: each device off, on and not reached, the scenes with the active one, the rooms](images/house-icons.png)
+
+| Softkey | What it does |
+|---|---|
+| **Select** | opens the room or the scenes, starts the scene, switches the device on or off. The number of the line does the same |
+| **Update** | the states of the moment: a page that stays on the screen does not change by itself |
+| **Back** | from the scenes to the room, from the room to the rooms. On the 8800, the key Back of the phone may go from the scenes to the rooms |
+| **Exit** | on the rooms: leaves the service |
+
+- **The icon of a device** says whether it is on or off. With a red cross, Home Assistant does not reach it. The
+  phones without icons in their menus and those in black and white have a mark before the name: `[x]` on, `[  ]` off,
+  `[?]` not available.
+- **After a press**, the line at the bottom says what Home Assistant shows: "Floor lamp: on". The phone never asks for
+  the opposite by itself: if somebody else switched the lamp on meanwhile, a press for "on" leaves it on.
+- **A scene with a check mark** is the active one. Home Assistant knows it only for the scenes of Philips Hue, from its
+  version 2026.10. For the others, the phone says "scene started".
+- **"Press again"**: the first line is always the one that is selected on a new page. When it controls something, PSM
+  does not obey a press that comes less than two seconds after the page. The phone says the same when its page is no
+  longer the last one.
 
 ## Add a menu
 

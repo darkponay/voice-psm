@@ -40,7 +40,7 @@ MOST_PLACES = 10  # of one search
 MOST_KEPT = 500  # forecasts and searches kept in memory
 
 # The codes of the World Meteorological Organization that Open-Meteo uses. phone/texts.py has the words of each kind,
-# pictures.py its drawing.
+# sky.py its drawing.
 KINDS = {
     0: "clear", 1: "clear", 2: "partly", 3: "cloudy", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle",
     56: "ice", 57: "ice", 61: "rain", 63: "rain", 65: "rain", 66: "ice", 67: "ice", 71: "snow", 73: "snow", 75: "snow",

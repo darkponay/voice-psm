@@ -95,6 +95,7 @@ MIGRATIONS: list[list[str | Callable[[sqlite3.Connection], None]]] = [
         "CREATE TABLE kept (key TEXT PRIMARY KEY, value TEXT NOT NULL)",  # the last copy of what Voice Apps gives
     ],
     [_one_weather],
+    [],  # the tables are the same, but a service may have the template "home-assistant", which the versions before 0.5.0 do not know
 ]
 
 

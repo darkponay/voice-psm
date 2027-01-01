@@ -21,6 +21,23 @@
     <td>EUMETSAT is off; or it does not answer, and PSM has no picture of the last six hours for this city at this distance. Just after a restart, it may also be too early. System > Settings says
       its last answer. This server must reach view.eumetsat.int over HTTPS. The phone asks again by itself, every ten
       minutes.</td></tr>
+  <tr><td>Home Assistant does not answer</td>
+    <td>This server does not reach it, or it is stopped: <b>Test Connection</b>, in Voice Apps Administration, System > Connected
+      Systems, says more. The phone still shows the lines of the room, without their states.</td></tr>
+  <tr><td>Home Assistant refuses PSM</td>
+    <td>The token was deleted in Home Assistant, or its user was. Make another one, and type it in Voice Apps. With the same token, PSM
+      asks again only after five minutes: each refusal counts as a wrong login. If the page of the room says “403 Forbidden”, Home Assistant
+      has banned this server after wrong tokens: take its address out of the file ip_bans.yaml there, then restart Home Assistant.</td></tr>
+  <tr><td>This account may not command</td>
+    <td>The user of the token may look at Home Assistant and change nothing. Make another user there, without administrator rights, and
+      type its token in Voice Apps.</td></tr>
+  <tr><td>No Home Assistant server</td>
+    <td>The server of this room was deleted in Voice Apps. Choose another one on the page of the room.</td></tr>
+  <tr><td>“not confirmed”, after the name of a line</td>
+    <td>Home Assistant took the order, and the device does not show the new state after a second and a half. Press <b>Update</b>: some
+      devices are slow.</td></tr>
+  <tr><td>“refused by PSM”, after the name of a scene</td>
+    <td>The scene now controls something that the phones may not control, such as a lock. The page of the room says what.</td></tr>
   <tr><td>An error of the phone itself, such as “XML Parse Error” or “Host not found”</td>
     <td>Check the address: it begins with http:// and ends with <code>?name=#DEVICENAME#</code>. The phone must find the name of this
       server in the DNS.</td></tr>
@@ -41,6 +58,9 @@
   <tr><td>Old Address</td>
     <td>The subscription of these phones keeps the address that the service had before. On the page of the service in CUCM, click “Update
       Subscriptions”: CUCM restarts the phones that are subscribed to it.</td></tr>
+  <tr><td>A Home Assistant server does not answer, or refuses the access token</td>
+    <td>The pages of its rooms still show their lines and save them, without the states. <b>Test Connection</b>, in Voice Apps
+      Administration, System > Connected Systems, says what is wrong.</td></tr>
   <tr><td>Open-Meteo does not answer</td><td>This server must reach geocoding-api.open-meteo.com over HTTPS.</td></tr>
   <tr><td>This form was already sent, or its page is too old: nothing was done again. Check the page as it is now, then try
       again if needed.</td>

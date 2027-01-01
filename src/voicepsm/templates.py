@@ -11,6 +11,7 @@ from typing import Any
 
 from voiceapps_client.forms import Field
 
+from voicepsm import rooms
 from voicepsm.phone.xml import LONGEST_TEXT
 
 WIDE = Field("wide", "Whole Width of the Screen", "bool",
@@ -84,6 +85,7 @@ TEMPLATES = {t.key: t for t in (
         ("Pages on the Phones", (*(view.field for view in VIEWS), WIDE)),
         ("Satellite Picture Settings", (AROUND,)),
     )),
+    Template(rooms.TEMPLATE, "Home Assistant", "The rooms of a house, with their scenes and their devices", ()),
     Template("text", "Text", "A few lines of text", (("Text Settings", (
         Field("text", "Text", "pem", required=True, longest=LONGEST_TEXT,
               help=f"What the phones show, {LONGEST_TEXT} characters at most. The phone cuts the lines that are too long for its "

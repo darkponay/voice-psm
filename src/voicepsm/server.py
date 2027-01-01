@@ -16,11 +16,13 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from voiceapps_client import Settings, VoiceApps
 from voiceapps_client.phones import Phone, Phones
+from voiceapps_client.systems import HOME_ASSISTANT, System
 
 from voicepsm import weather
 from voicepsm.ahead import Ahead
 from voicepsm.config import Config
 from voicepsm.cucm.services import PREFIX, Cucm
+from voicepsm.homeassistant import HomeAssistant
 from voicepsm.phone.texts import language
 from voicepsm.phone.views import PhoneViews
 from voicepsm.satellite import Satellite
@@ -41,7 +43,7 @@ class State:
     """What the pages and the service use."""
 
     def __init__(self, config: Config, store: Store, apps: VoiceApps, forecasts: weather.Weather | None = None,
-                 satellite: Satellite | None = None, cucm: Cucm | None = None) -> None:
+                 satellite: Satellite | None = None, cucm: Cucm | None = None, house: HomeAssistant | None = None) -> None:
         self.config = config
         self.store = store
         self.apps = apps  # the common login, and CUCM's settings
@@ -49,6 +51,7 @@ class State:
         self.cucm = cucm or Cucm(config.phone_base_url)  # its phone services, and the phones subscribed to them
         self.weather = forecasts or weather.Weather()
         self.satellite = satellite or Satellite()
+        self.house = house or HomeAssistant()
         self.ahead = Ahead(self)
         self.settings = Settings()  # CUCM's address, the time zone... as Voice Apps last gave them; empty at the start
         self.options: dict[str, Any] = {}
@@ -86,7 +89,13 @@ class State:
         self.settings = settings
         await asyncio.to_thread(self.store.keep, "settings", settings.dump())
         log.info("Voice Apps' settings: CUCM publisher %s", settings.publisher or "not set up yet")
+        self.house.follow(self.houses)
         await self.cucm.take(settings)
+
+    @property
+    def houses(self) -> tuple[System, ...]:
+        """The Home Assistant servers that are set in Voice Apps, by name."""
+        return tuple(system for system in self.settings.systems if system.kind == HOME_ASSISTANT)
 
     async def keep_phones(self) -> None:
         await asyncio.to_thread(self.store.keep, "phones", self.phones.dump())
@@ -120,7 +129,8 @@ class State:
         return {"ready": self.apps.answering is True, "login (voice-apps)": said, "CUCM's phones": self.phones.health(),
                 "CUCM's phone services": state(True, self.cucm.problem),
                 "weather": state(self.options["weather.on"], self.weather.problem),
-                "satellite": state(self.options["satellite.on"], self.satellite.problem)}
+                "satellite": state(self.options["satellite.on"], self.satellite.problem),
+                "Home Assistant": self.house.health(self.houses)}
 
 
 def create_app(state: State, views: Views) -> Starlette:

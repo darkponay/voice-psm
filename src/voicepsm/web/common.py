@@ -104,6 +104,18 @@ class Text(Row):
 
 
 @dataclass(frozen=True)
+class IconRow(Row):
+    """A choice of an icon, after the icon that it has now."""
+
+    picture: str = ""  # a key of icons.py
+
+
+@dataclass(frozen=True)
+class IconCell(Cell):
+    picture: str = ""
+
+
+@dataclass(frozen=True)
 class Tick:
     """A check box alone in a cell."""
 

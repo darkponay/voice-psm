@@ -7,9 +7,10 @@
     GET /phone/service/<id>?name=SEP...&view=satellite&at=202612301130&around=500   the satellite's picture of this time (UTC), so
                                                 many kilometers around the city; without them, the last one, at the distance of the
                                                 service
+    GET /phone/service/<id>?name=SEP...&room=1a2b3c4d   a room of a house: see house.py
     GET /phone/picture/menu/<id>?name=SEP...    the picture of a menu, for the phone's model
     GET /phone/picture/service/<id>?name=SEP... the picture of a service: a page of the weather; or a picture that was uploaded
-    GET /phone/icon/<key>                       an icon of the menus
+    GET /phone/icon/<key>                       an icon of the menus, or of a house: "bulb.on.18" (icons.py)
 
 A phone has no password. Three checks take its place, for the pictures too:
 - the request says which phone it is from (name=): a phone writes its own name there;
@@ -36,23 +37,22 @@ from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from itertools import pairwise
 from typing import TYPE_CHECKING
-from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
 from voiceapps_client.phones import Phone, Verdict, parse_ip
-from voiceapps_client.texts import when
 
-from voicepsm import graphs, models, pictures
+from voicepsm import graphs, icons, pictures, rooms
 from voicepsm.cucm.services import PREFIX
 from voicepsm.models import Model, Size, page_of
 from voicepsm.phone import xml
+from voicepsm.phone.answers import FIRST, LAST, SECOND, Asked, answer, message, png, refresh, url_of
+from voicepsm.phone.house import House
 from voicepsm.phone.texts import TEXTS
 from voicepsm.phone.xml import Item, SoftKey
 from voicepsm.satellite import CREDIT, Map
-from voicepsm.store import Catalog, Menu, Service
+from voicepsm.store import Menu, Service
 from voicepsm.templates import DISTANCES, VIEWS, View, views
 from voicepsm.weather import Day, Forecast, Hour, Place
 
@@ -64,12 +64,8 @@ log = logging.getLogger(__name__)
 RECORDS = ("menu", "service")
 NAME = re.compile(r"[A-Za-z0-9._-]{1,50}")
 VALUE = re.compile(r"[a-z0-9]{1,12}")  # of these:
-VALUES = ("list", "view", "at", "around")
+VALUES = ("list", "view", "at", "around", "room", "show")  # never press=: what a phone asks for by itself switches nothing
 TIME = "%Y%m%d%H%M"  # of at=, UTC
-EXPIRED = {"Expires": "Sat, 01 Jan 2000 00:00:00 GMT"}  # the 8800 want a date after 1970
-# The places of the softkeys. On the menus of a 7900, the phone's own "Select" and "Exit" have them. The 8900 and 9900 put their
-# own "Exit" first; the guide does not say whether they follow the places that a page asks for.
-FIRST, SECOND, LAST = 1, 2, 3
 WIDER, CLOSER = 4, 5  # after "Exit": they are used less than the two first ones, which go back and forth in time
 OTHER_VIEWS = (FIRST, SECOND, 4)  # of the pages of the weather, but the first one: so four keys are enough, and most models show four
 
@@ -77,35 +73,12 @@ OTHER_VIEWS = (FIRST, SECOND, 4)  # of the pages of the weather, but the first o
 PHONE_HEADERS = ("x-ciscoipphonemodelname", "x-ciscoipphonedisplay", "x-ciscoipphonesdkversion", "accept-charset", "user-agent")
 MOST_SEEN = 10_000
 MOST_MADE = 200  # pictures kept in memory as the phones receive them, 50 KB or so each
-AGAIN = VIEWS[0].refresh  # seconds after which a page that says "not now" is asked for again
-
-TITLES = {"denied": "denied_title", "gone": "gone_title", "starting": "wait_title", "no_address": "wait_title"}
-
-
-class Asked:
-    """A request that was accepted: who asks, and how to answer."""
-
-    def __init__(self, state: State, phone: Phone, catalog: Catalog) -> None:
-        self.state, self.phone, self.catalog = state, phone, catalog
-        self.model: Model = models.of(phone.model)
-        self.latin = models.latin_only(phone.model, phone.locale)
-        self.words = TEXTS[state.language(phone)]
-
-    def url(self, path: str, **more: object) -> str:
-        return _url(self.state, path, self.phone.name, **more)
-
-    def of(self, ref: str) -> str:
-        """The address of a menu or of a service."""
-        return self.url(ref.replace(":", "/"))
-
-    def said(self, text: str) -> str:
-        """A text that somebody typed, as this model can show it."""
-        return xml.latin(text) if self.latin else text
 
 
 class PhoneViews:
     def __init__(self, state: State) -> None:
         self.state = state
+        self.house = House(state)
         self._seen: set[str] = set()
         self._made: dict[tuple, bytes] = {}  # (a picture's number, never given again; the model; the page; the numbers on it)
 
@@ -126,19 +99,19 @@ class PhoneViews:
         words = TEXTS[self.state.language(phone)]
         if not NAME.fullmatch(name) or not name.upper().startswith(PREFIX):
             log.warning("refused %s: %r is not the name of a phone", ref, name[:60])
-            return _message(words, "denied")
+            return message(words, "denied")
         # Apache alone reaches the socket, and adds the address that the request came from: the last one.
         forwarded = parse_ip(",".join(request.headers.getlist("x-forwarded-for")).rpartition(",")[2])
         verdict = await phones.verify(name, str(forwarded or ""))
         phone = phones.get(name)
         same = {key: value for key, value in request.query_params.items() if key in VALUES and VALUE.fullmatch(value)}
-        again = _refresh(_url(self.state, ref.replace(":", "/"), name, **same))  # with "not now": the phone asks by itself
+        again = refresh(url_of(self.state, ref.replace(":", "/"), name, **same))  # with "not now": the phone asks by itself
         if verdict is Verdict.NO_DATA:
             log.warning("%s asked for %s: Voice Apps has not said yet where the phones are", name, ref)
-            return _message(words, "no_address" if phones.ready else "starting", headers=again)
+            return message(words, "no_address" if phones.ready else "starting", headers=again)
         if not verdict.allowed or phone is None:
             log.warning("refused %s to %s, from %s: %s", ref, name, forwarded, verdict.value)
-            return _message(words, "denied")
+            return message(words, "denied")
         self._log_headers(phone, request)
         catalog = await asyncio.to_thread(self.state.store.catalog)
         asked = Asked(self.state, phone, catalog)
@@ -146,7 +119,7 @@ class PhoneViews:
             return asked
         if catalog.get(ref) is None:
             log.info("%s asked for %s, which no longer exists", name, ref)
-            return _message(asked.words, "gone")
+            return message(asked.words, "gone")
         why = "it was not chosen for this phone"
         if ref.startswith("service:"):  # a menu is never in CUCM's list of services
             problem = await self.state.cucm.ask_again()
@@ -156,8 +129,8 @@ class PhoneViews:
                     ", and the phone is not subscribed to it in CUCM")
         log.warning("refused %s to %s: %s", ref, name, why)
         if ref.startswith("service:") and not self.state.cucm.reading.at:  # nothing is known of the subscriptions: it may be allowed
-            return _message(asked.words, "starting", headers=again)
-        return _message(asked.words, "denied")
+            return message(asked.words, "starting", headers=again)
+        return message(asked.words, "denied")
 
     def _log_headers(self, phone: Phone, request: Request) -> None:
         if phone.name in self._seen or len(self._seen) >= MOST_SEEN:
@@ -181,6 +154,8 @@ class PhoneViews:
             return self._menu(asked, record, as_list="list" in request.query_params)
         if record.template == "weather":
             return await self._weather(asked, record, request)
+        if record.template == rooms.TEMPLATE:
+            return await self.house.page(asked, record, request)
         return self._service(asked, record)
 
     def _menu(self, asked: Asked, menu: Menu, *, as_list: bool) -> Response:
@@ -190,7 +165,7 @@ class PhoneViews:
             opens = asked.catalog.get(entry.opens)
             items.append((entry, Item(asked.said(entry.text or opens.name), asked.of(entry.opens))))
         if not items:
-            return _message(asked.words, "empty", title)
+            return message(asked.words, "empty", title)
         zones = zones_of(menu)
         if menu.kind == "picture" and menu.picture and zones and asked.model.pictures and not as_list:
             return self._picture_menu(asked, menu, title, [item for _entry, item in items])
@@ -199,9 +174,9 @@ class PhoneViews:
             if keys != [pictures.BLANK_ICON]:
                 rich = [Item(item.name, item.url, keys.index(entry.icon or pictures.BLANK_ICON)) for entry, item in items]
                 icons = [f"{self.state.config.phone_base_url}/icon/{key}" for key in keys]
-                return _xml(xml.icon_menu(title, "", rich, icons))
+                return answer(xml.icon_menu(title, "", rich, icons))
         # The list of a picture is not kept by the phone: "Exit" goes back to the picture.
-        return _xml(xml.menu(title, "", [item for _entry, item in items]), kept=not as_list)
+        return answer(xml.menu(title, "", [item for _entry, item in items]), kept=not as_list)
 
     def _picture_menu(self, asked: Asked, menu: Menu, title: str, items: list[Item]) -> Response:
         """A menu on a picture. It is chosen with a finger only: the other models see the numbers of the entries on the
@@ -211,11 +186,11 @@ class PhoneViews:
         url = asked.url(f"picture/menu/{menu.id}", v=menu.picture)
         keys = [SoftKey(words["list"], asked.url(f"menu/{menu.id}", list=1), FIRST), SoftKey(words["exit"], "SoftKey:Exit", LAST)]
         if not model.touch:
-            return _xml(xml.picture(title, "", url, keys, wide))
+            return answer(xml.picture(title, "", url, keys, wide))
         size = asked.catalog.pictures[menu.picture]
         touched = [Item(items[number - 1].name, items[number - 1].url, zone=pictures.on_page(zone, (size.width, size.height), page))
                    for number, zone in zones_of(menu)]
-        return _xml(xml.picture_menu(title, words["touch"], url, touched, keys, wide))
+        return answer(xml.picture_menu(title, words["touch"], url, touched, keys, wide))
 
     def _service(self, asked: Asked, service: Service) -> Response:
         words, title = asked.words, asked.said(service.name)
@@ -223,23 +198,23 @@ class PhoneViews:
         if service.template == "picture" and asked.model.pictures and service.picture:
             _page, wide = page_of(asked.model, bool(service.fields.get("wide")))
             url = asked.url(f"picture/service/{service.id}", v=service.picture)
-            return _xml(xml.picture(title, "", url, [SoftKey(words["exit"], "SoftKey:Exit", FIRST)], wide), kept=False)
-        return _xml(xml.text(title, "", text or words["no_picture"], [SoftKey(words["exit"], "SoftKey:Exit", FIRST)]), kept=False)
+            return answer(xml.picture(title, "", url, [SoftKey(words["exit"], "SoftKey:Exit", FIRST)], wide), kept=False)
+        return answer(xml.text(title, "", text or words["no_picture"], [SoftKey(words["exit"], "SoftKey:Exit", FIRST)]), kept=False)
 
     async def _weather(self, asked: Asked, service: Service, request: Request) -> Response:
         words, title, model = asked.words, asked.said(service.name), asked.model
         pages = Pages(asked, service)
         if not pages.views:
-            return _xml(xml.text(title, "", words["no_picture"], [SoftKey(words["exit"], "SoftKey:Exit", FIRST)]), kept=False)
+            return answer(xml.text(title, "", words["no_picture"], [SoftKey(words["exit"], "SoftKey:Exit", FIRST)]), kept=False)
         view = pages.view(request) or pages.views[0]  # the page is no longer one of them: the first one takes its place
         if view.key == "satellite":
             return await self._satellite(asked, service, title, pages, view, request)
-        again, keys = _refresh(pages.address(view), view.refresh), pages.keys(view)  # the phone asks again for the page that it shows
+        again, keys = refresh(pages.address(view), view.refresh), pages.keys(view)  # the phone asks again for the page that it shows
         forecast = await self.state.weather.forecast(Place.load(service.fields["place"]))
         if forecast is None:
-            return _message(words, "no_weather", title, headers=again, keys=keys)
+            return message(words, "no_weather", title, headers=again, keys=keys)
         # The time of the forecast, and who made it: the licence of Open-Meteo asks for its name.
-        prompt = f"Open-Meteo.com, {self._hour(forecast.asked_at)}"
+        prompt = f"Open-Meteo.com, {asked.hour(forecast.asked_at)}"
         if model.pictures:
             _page, wide = page_of(model, service.fields["wide"])
             url = asked.url(f"picture/service/{service.id}", view=view.key, v=round(forecast.asked_at.timestamp()))
@@ -249,7 +224,7 @@ class PhoneViews:
             if model.one_line:  # else the name of the service is not shown
                 lines, prompt = [*lines, prompt], ""
             body = xml.text(title, prompt, "\n".join(lines), keys)
-        return _xml(body, kept=False, headers=again)
+        return answer(body, kept=False, headers=again)
 
     async def _satellite(self, asked: Asked, service: Service, title: str, pages: Pages, view: View, request: Request) -> Response:
         words, around, at = asked.words, around_of(request, service), time_of(request)
@@ -257,12 +232,12 @@ class PhoneViews:
         found = await self.state.satellite.look(Map.of(Place.load(service.fields["place"]), around, page), at)
         distance = {} if around == int(service.fields["around"]) else {"around": around}
         # An old picture gives way to the last one, at the same distance.
-        again = _refresh(pages.address(view, **distance), view.refresh)
+        again = refresh(pages.address(view, **distance), view.refresh)
         # Its softkeys are all taken: the way out is the first page of the weather, when it has others.
         first = pages.views[0]
         out = SoftKey(words["exit"], "SoftKey:Exit", LAST) if first is view else SoftKey(pages.name(first), pages.address(first), LAST)
         if found is None:
-            return _message(words, "no_satellite", title, headers=again, keys=[out])
+            return message(words, "no_satellite", title, headers=again, keys=[out])
 
         def opens(key: str, position: int, at: datetime | None, around: int = around) -> SoftKey:
             return SoftKey(words[key], pages.address(view, **({"at": f"{at:{TIME}}"} if at else {}), around=around), position)
@@ -274,18 +249,7 @@ class PhoneViews:
             ("wider", WIDER, next((d for d in DISTANCES if d > around), 0)),
             ("closer", CLOSER, next((d for d in reversed(DISTANCES) if d < around), 0))) if other]
         url = asked.url(f"picture/service/{service.id}", view=view.key, at=f"{found.sky.asked:{TIME}}", around=around)
-        return _xml(xml.picture(title, f"{CREDIT}, {self._hour(found.sky.at)}", url, keys, wide), kept=False, headers=again)
-
-    def _hour(self, at: datetime) -> str:
-        """In Voice Apps' time zone."""
-        return when(at.isoformat(), self._zone()).split()[1]
-
-    def _zone(self) -> ZoneInfo | None:
-        """Voice Apps' time zone; None: the server's."""
-        try:
-            return ZoneInfo(self.state.settings.timezone) if self.state.settings.timezone else None
-        except (KeyError, ValueError):
-            return None
+        return answer(xml.picture(title, f"{CREDIT}, {asked.hour(found.sky.at)}", url, keys, wide), kept=False, headers=again)
 
     # ----- the pictures -----------------------------------------------------------------------------------------------
 
@@ -313,8 +277,8 @@ class PhoneViews:
             if len(self._made) >= MOST_MADE:
                 self._made.pop(next(iter(self._made)), None)
             self._made[key] = made
-            return _png(made)
-        return _png(self._made[key])
+            return png(made)
+        return png(self._made[key])
 
     async def _weather_picture(self, asked: Asked, service: Service, request: Request) -> Response:
         """The one of a page that the service has: no other one is given."""
@@ -326,13 +290,13 @@ class PhoneViews:
             forecast = await self.state.weather.forecast(place)
             if forecast is None:
                 return PlainTextResponse("no picture", 404)
-            return _png(await asyncio.to_thread(_drawing, view, place, forecast, asked.words, model, page))
+            return png(await asyncio.to_thread(_drawing, view, place, forecast, asked.words, model, page))
         at, shown = time_of(request), Map.of(place, around_of(request, service), page)
         sky = await self.state.satellite.picture(shown, at) if at else None
         if sky is None:
             return PlainTextResponse("no picture", 404)
         try:
-            return _png(await asyncio.to_thread(pictures.satellite, sky, self._hour(sky.at), place.name, shown.point(place), shown.scale,
+            return png(await asyncio.to_thread(pictures.satellite, sky, asked.hour(sky.at), place.name, shown.point(place), shown.scale,
                                                 model, page))
         except pictures.PictureError as problem:
             log.warning("EUMETSAT's picture of %s: %s", at, problem)
@@ -341,9 +305,9 @@ class PhoneViews:
     async def icon(self, request: Request) -> Response:
         """The same for every phone, and nothing of anybody: no check."""
         key = request.path_params["key"]
-        if key != pictures.BLANK_ICON and key not in pictures.ICONS:
-            return PlainTextResponse("no such icon", 404)
-        return _png(pictures.blank_icon() if key == pictures.BLANK_ICON else pictures.icon(key))
+        draw = pictures.icon if key in pictures.ICONS else icons.icon
+        found = pictures.blank_icon() if key == pictures.BLANK_ICON else await asyncio.to_thread(draw, key)
+        return png(found) if found else PlainTextResponse("no such icon", 404)
 
 
 class Pages:
@@ -453,30 +417,3 @@ def wind_lines(forecast: Forecast, words: dict) -> list[str]:
 
 
 LINES: dict[str, Callable[[Forecast, dict], list[str]]] = {"days": day_lines, "hours": hour_lines, "wind": wind_lines}
-
-
-def _url(state: State, path: str, name: str, **more: object) -> str:
-    """An address for the phone with this name."""
-    return f"{state.config.phone_base_url}/{path}?{urlencode({'name': name, **more})}"
-
-
-def _refresh(address: str, seconds: int = AGAIN) -> dict[str, str]:
-    """The phone asks for this address by itself, after so many seconds."""
-    return {"Refresh": f"{seconds}; url={address}"}
-
-
-def _xml(body: str, *, kept: bool = True, headers: dict[str, str] | None = None) -> Response:
-    """`kept`: the phone keeps this page, and "Exit" comes back to it."""
-    return Response(body, media_type="text/xml; charset=utf-8", headers={**({} if kept else EXPIRED), **(headers or {})})
-
-
-def _message(words: dict, text: str, title: str = "", headers: dict[str, str] | None = None,
-             keys: Sequence[SoftKey] = ()) -> Response:
-    """A sentence of PSM's own, in the place of a page. `title`: of the menu or of the service, when the phone may know it.
-    `headers`: of _refresh(), when the page may come later. `keys`: those of the page, when they lead to others; else "Exit"."""
-    return _xml(xml.text(title or words[TITLES[text]], "", words[text], keys or [SoftKey(words["exit"], "SoftKey:Exit", FIRST)]),
-                kept=False, headers=headers)
-
-
-def _png(data: bytes) -> Response:
-    return Response(data, media_type="image/png")

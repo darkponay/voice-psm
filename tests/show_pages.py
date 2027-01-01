@@ -2,8 +2,8 @@
 
     python tests/show_pages.py        then open http://127.0.0.1:8089/psm/
 
-For development only. Somebody is always logged in, CUCM's images are missing, the phones, the weather and the satellite are made up, and what
-is saved is lost at the end. What a phone receives: http://127.0.0.1:8089/psm/phone/menu/1?name=SEP00005E005301 (each request
+For development only. Somebody is always logged in, CUCM's images are missing, the phones, the weather, the satellite and Home Assistant are
+made up, and what is saved is lost at the end. What a phone receives: http://127.0.0.1:8089/psm/phone/menu/1?name=SEP00005E005301 (each request
 seems to come from the phone that it names). After Logout, and after a change of the Python code, start it again."""
 
 import io
@@ -16,7 +16,21 @@ from urllib.parse import parse_qs
 
 import httpx
 import uvicorn
-from conftest import ADDRESS, CORDLESS, LARGE, PARIS, PHONES, TEXT_ONLY, FakeCucm, FakeEumetsat, FakeOpenMeteo, weather_service
+from conftest import (
+    ADDRESS,
+    CORDLESS,
+    KITCHEN,
+    LARGE,
+    LIVING,
+    PARIS,
+    PHONES,
+    TEXT_ONLY,
+    FakeCucm,
+    FakeEumetsat,
+    FakeHomeAssistant,
+    FakeOpenMeteo,
+    weather_service,
+)
 from conftest import COLOR_TOUCH as TOUCH
 from PIL import Image, ImageDraw
 from voiceapps_client import COOKIE, testing
@@ -25,6 +39,8 @@ from voiceapps_client.testing import FakeVoiceApps
 from voicepsm import pictures
 from voicepsm.config import Config
 from voicepsm.cucm.services import Cucm
+from voicepsm.homeassistant import HomeAssistant
+from voicepsm.rooms import TEMPLATE, with_rooms
 from voicepsm.satellite import Satellite
 from voicepsm.server import State, create_app
 from voicepsm.store import Entry, Menu, Service, Store
@@ -48,8 +64,8 @@ def plan() -> bytes:
     return out.getvalue()
 
 
-def fill(store: Store) -> None:
-    """Three services, two menus, and the phones that open them."""
+def fill(store: Store, server: str) -> None:
+    """Four services, two menus, and the phones that open them. `server`: the id of Home Assistant in Voice Apps."""
     by = "bjones"
     lyon = store.save_service(replace(weather_service("Weather in Lyon"), about="For the living room"), by)
     paris = store.save_service(weather_service("Weather in Paris", "days", "wind", city=PARIS), by)
@@ -63,6 +79,9 @@ def fill(store: Store) -> None:
         Entry("Wi-Fi", f"service:{wifi}", "text"))), by)
     store.allow(f"menu:{menu}", [TOUCH, CORDLESS, LARGE, TEXT_ONLY])
     store.allow(f"service:{paris}", [LARGE])
+    rooms = store.save_service(with_rooms(Service(name="Maison", about="The scenes and the devices of the house", template=TEMPLATE), [
+        replace(room, server=server) for room in (LIVING, KITCHEN)]), by)
+    store.allow(f"service:{rooms}", ADDRESS)
 
 
 def pages(folder: Path, site: str = f"http://127.0.0.1:{PORT}"):
@@ -70,13 +89,13 @@ def pages(folder: Path, site: str = f"http://127.0.0.1:{PORT}"):
     As Apache does, /psm/phone/ is /phone/, and the rest of /psm/ is /ui/."""
     if not any(app["key"] == "voice-psm" for app in testing.APPS):  # the menu Navigation shows the application that is open
         testing.APPS = ({"key": "voice-psm", "name": "Phone Services Manager", "url": "/psm/about"}, *testing.APPS)
-    fake = FakeVoiceApps("voice-psm", phones=True, password=True)
+    fake = FakeVoiceApps("voice-psm", phones=True, password=True, systems=True)
     for name, ip, model, protocol, locale, about in PHONES:
         fake.add_phone(name, ip, model=model, protocol=protocol, locale=locale, description=about, owner="bjones")
     cookie = fake.log_in(previous_login=(datetime.now(UTC).isoformat(), "192.0.2.10"))
     config = Config(folder / "config.toml", folder / "show.db", "", f"{site}/psm")
     store = Store(config.database)
-    fill(store)
+    fill(store, fake.add_system("Home", "http://ha.example.net:8123"))
     eumetsat, cucm = FakeEumetsat(), FakeCucm()
     # The service of Lyon is in CUCM, with two phones subscribed to it; the one of Paris is not.
     lyon = cucm.add("Weather in Lyon", f"{config.phone_base_url}/service/1?name=#DEVICENAME#")
@@ -84,7 +103,7 @@ def pages(folder: Path, site: str = f"http://127.0.0.1:{PORT}"):
     cucm.subscribe(CORDLESS, lyon)
     state = State(config, store, fake.client(), Weather(httpx.MockTransport(FakeOpenMeteo())),
                   Satellite(httpx.MockTransport(eumetsat), now=lambda: eumetsat.now),
-                  Cucm(config.phone_base_url, httpx.MockTransport(cucm)))
+                  Cucm(config.phone_base_url, httpx.MockTransport(cucm)), HomeAssistant(httpx.MockTransport(FakeHomeAssistant())))
     app = create_app(state, Views(state))
     added = [(b"x-voice-psm-https", b"1"), (b"cookie", f"{COOKIE}={cookie}".encode())]
 

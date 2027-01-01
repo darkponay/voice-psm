@@ -1,10 +1,13 @@
 """The graphs of the weather: their scales, and their drawing on each model."""
 
 import io
+import math
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from PIL import Image
+from test_pictures import LONG, PAGES, check_texts, writing
 
 from voicepsm import graphs
 from voicepsm.models import MODELS, of
@@ -53,6 +56,40 @@ def test_the_graphs_are_drawn_on_every_model_in_every_language():
                 assert drawn(draw, found, model, language, "Saint-Remy-en-Bouzemont-Saint-Genest-et-Isson").size == model.size
 
 
+WINTER = [(-30.4 + 4 * math.sin(i / 4), max(0, 3 - abs(i - 9)), 12 + i % 24, 30 + i % 24) for i in range(48)]
+SPRING = [(8 - 7 * math.cos((i + 8) / 24 * math.tau), 0.4 * (i % 5 == 0), 22 + 9 * math.sin(i / 7), 41 + 17 * math.sin(i / 7)) for i in range(48)]
+SUMMER = [(100 + 14 * math.cos(i / 24 * math.tau), 0.04 * (i == 5), 140 + i, 180 + i) for i in range(48)]
+
+
+@pytest.mark.parametrize("values, fahrenheit", [
+    (WINTER, False), (SPRING, False), (SPRING, True), (SUMMER, True), ([(5, 0, 0, 0)] * 48, False), ([(None,) * 4] * 48, False),
+    ([(1, 1, 1, 1)], False), ([(0, 12, 3, 5), (9, 0, 3, 5)], False), ([*WINTER[:20], *[(None,) * 4] * 9, *SPRING[:19]], False)])
+def test_the_letters_of_the_graphs_are_large_enough(values, fahrenheit):
+    for model, page in PAGES:
+        for first, words in zip((0, 14, 21, 23), TEXTS.values(), strict=True):  # the hour where the graph begins
+            hours = tuple(Hour(START.replace(hour=first) + timedelta(hours=i), 8 <= (first + i) % 24 < 17, *some) for i, some in enumerate(values))
+            found = replace(forecast(fahrenheit=fahrenheit), hours=hours)
+            for draw, names, units in ((graphs.temperature, ("temperature", "water"), (found.unit, found.rain_unit)),
+                                       (graphs.wind, ("wind", "gusts"), (found.wind_unit,))):
+                names = tuple(words[name] for name in names)
+                with writing() as texts:
+                    draw.__wrapped__(found, graphs.GraphWords(LONG, names, words["days"]), model, page)
+                check_texts(texts, model, page)
+                said = [text for text, *_more in texts]
+                # The names are whole, with their units; each scale has two numbers or more, and a day its name.
+                assert {f"{name} ({unit})" for name, unit in zip(names[-len(units):], units, strict=True)} <= set(said), (model.names, said)
+                assert sum(text.rstrip("°").lstrip("-").replace(".", "").isdigit() for text in said) >= 2 * len(units)
+                assert len(values) < 48 or len(set(words["days"]) & set(said)) >= 2, (model.names, said)
+
+
+def test_the_numbers_of_the_extremes_are_on_the_graph():
+    for model, page in PAGES:
+        with writing() as texts:
+            graphs.temperature.__wrapped__(forecast(*SPRING), graphs.GraphWords("Lyon", ("a", "b"), ("c",) * 7), model, page)
+        values = [value for value, *_more in SPRING]
+        assert {f"{round(min(values))}°", f"{round(max(values))}°"} <= {text for text, *_more in texts}, model.names
+
+
 def blue(image):
     """Where the rain is: the columns of the picture that have its color."""
     image = image.convert("RGB")
@@ -95,11 +132,11 @@ def test_a_day_has_its_name_at_the_edges_too():
         for first in (0, 21, 22, 23):  # the hour where the graph begins
             hours = [Hour(datetime(2026, 12, 30, first) + timedelta(hours=i), False, 1, 0, 1, 1) for i in range(48)]
             for words in TEXTS.values():
-                texts, font, left = [], graphs._font(max(9, min(15, round(model.size[1] * 0.06)))), model.size[0] * 0.09
+                texts, font, left = [], graphs._font(max(model.letters, round(model.size[1] * 0.07))), model.size[0] * 0.09
                 graphs._hours(texts, hours, words["days"], left, (model.size[0] - 5 - left) / 47, model.size[0] - 5, 0, font, font)
                 names = [text for _place, text, *_more in texts if text in words["days"]]
                 assert names[:2] == ([words["days"][2], words["days"][3]] if first == 0 else [words["days"][3], words["days"][4]])
-                spans = [(x - font.getlength(text) / 2, x + font.getlength(text) / 2) for (x, _y), text, *_more in texts]
+                spans = [(x, x + font.getlength(text)) for (x, _y), text, *_more in texts]
                 assert spans[0][0] >= 0 and spans[-1][1] <= model.size[0] and all(a[1] < b[0] for a, b in zip(spans, spans[1:], strict=False))
 
 

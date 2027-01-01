@@ -20,8 +20,13 @@ service, shows them again.</p>
 infrared above the lights of the cities at night. The city is in the middle, and a scale gives the kilometers around it. Two
 softkeys show the picture half an hour before or after, six hours back at most. <b>Zoom +</b> and <b>Zoom -</b> go closer to the
 city or further, from 125 to 2000 km; on the models with four softkeys, they are behind the softkey that shows the next ones. An
-old picture gives way to the last one after ten minutes.{% endif %}</p>
+old picture gives way to the last one after ten minutes.
+{%- elif template.key == "home-assistant" %} The phones start the scenes, and switch the devices on or off. The page has the
+table <b>Rooms</b>: <b>Add Room</b> opens the page of a new room, a click on a name the one of a room, and <b>Order</b> says the place
+of each one on the phones. How to fill them in: <a href="{{ help_url }}/rooms">Rooms of a House</a>.{% endif %}</p>
+{%- if fields %}
 {{ kit.descriptions(fields) }}
+{%- endif %}
 {%- endfor %}
 
 <h3>CUCM Service</h3>

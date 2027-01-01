@@ -21,8 +21,11 @@ It is for the administrator of a Cisco Unified Communications Manager (CUCM), at
 ## What it does
 
 - **Services made from templates**: the weather of a city with its graphs and the clouds that a satellite sees around
-  it, a text, a picture. The template is filled in once for each service: one for Lyon, another one for Paris, with the
-  pages that you choose.
+  it, the rooms of a house, a text, a picture. The template is filled in once for each service: one for Lyon, another
+  one for Paris, with the pages that you choose.
+- **The house on the phones**: the rooms, and in each one the scenes of Home Assistant, then its devices. A press starts
+  a scene or switches a light, and the icon of each device says whether it is on. Several Home Assistant servers may be
+  used.
 - **From the page to the phones**: PSM creates the service in CUCM when you click the button. You subscribe the phones
   there, as to any other service, and they may open it: nothing else is to be chosen.
 - **Menus**: a list, a list with icons, or a menu on a picture, such as the plan of a house whose rooms are touched.
@@ -41,7 +44,11 @@ phone](docs/images/on-the-phones.png)
 - It subscribes no phone: you do, in CUCM. PSM only writes its own services there, and only when you click a button.
 - It does not show on its pages what a phone will look like: open the menu on a phone to see it.
 - It has no users or roles of its own: CUCM decides who is an administrator, and every administrator has every right.
-- It does not protect a service by a password: a person who holds the phone opens what the phone may open.
+- It does not protect a service by a password: a person who holds the phone opens what the phone may open, and switches
+  the lights that it may switch.
+- It offers no lock, no shutter, no alarm and no camera, and refuses a scene that says it controls one. But a switch of
+  Home Assistant may be a gate or a heater, alone or in a scene; and a scene that does not say what it controls starts
+  once an administrator accepted it. Look at them before you add them.
 - It encrypts nothing between the phones and this server: put no secret in a service.
 
 ## How it works
@@ -49,7 +56,8 @@ phone](docs/images/on-the-phones.png)
 ```
 administrator's browser ── HTTPS ── Apache ── PSM ── Voice Apps (login, CUCM's phones) ── CUCM publisher
                                       │        ├── AXL ── CUCM publisher (its phone services, their subscriptions)
-        phones ── HTTP, port 80 ──────┘        └── HTTPS ── Open-Meteo (the weather), EUMETSAT (the satellite)
+        phones ── HTTP, port 80 ──────┘        ├── HTTPS ── Open-Meteo (the weather), EUMETSAT (the satellite)
+                                               └── HTTP or HTTPS ── Home Assistant (the house)
 ```
 
 A phone asks for a page with its own name. PSM looks at three things: is it a phone of CUCM, does the request come
@@ -60,7 +68,8 @@ Voice Apps reads CUCM's phones once for all its applications. PSM reads the phon
 itself, every 15 minutes, and at once when a phone that it does not know as subscribed opens a service.
 
 The weather and the satellite pictures of the services that a phone may open are fetched ahead: the phone does not
-wait for the services outside.
+wait for the services outside. Home Assistant is asked at the moment when a phone opens a room: what it shows is true
+now.
 
 It is installed by [Voice Apps](https://github.com/darkponay/voice-apps), next to the other applications of the same
 server, and shares their login page and their menu.
@@ -84,6 +93,8 @@ Font License 1.1).
 
 ## Status
 
-> PSM 0.4.0. It was written from Cisco's guides for developers, and tested with phones and a CUCM played by the tests.
-> Of the real phones, only a Cisco 7975 and a 7925 have opened the weather, its graphs and the satellite pictures. No
-> service was created in a real CUCM yet: read [what was not tested](docs/develop.md#not-tested) before you count on it.
+> PSM 0.5.0. It was written from Cisco's guides for developers, and tested with phones and a CUCM played by the tests.
+> Of the real phones, only a Cisco 7975 and a 7925 have opened the weather, its graphs and the satellite pictures. On a
+> real CUCM, a service was published, deleted, and opened by a 7975 subscribed to it. The rooms of a house were never
+> tried on a real phone nor with a real Home Assistant: read [what was not tested](docs/develop.md#not-tested) before
+> you count on it.

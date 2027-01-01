@@ -9,6 +9,8 @@ notice = "PSM makes the menus and the services of the phones, for every model."
 shared_login = true
 # CUCM's phones, their addresses and their languages: Voice Apps reads them for PSM.
 cucm_phones = true
+# The Home Assistant servers that are set in Voice Apps, with their tokens: the phones show the rooms of a house, and control them.
+connected_systems = true
 # Voice Apps' account in CUCM and its password: PSM reads CUCM's phone services and their subscriptions, and creates, changes or
 # deletes there the services that an administrator chooses.
 cucm_password = true

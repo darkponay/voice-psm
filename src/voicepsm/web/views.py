@@ -3,7 +3,7 @@
     GET /ui/about            the page after the login
     System > Settings        web/settings.py
     Services > Menus         web/menus.py
-    Services > Services      web/services.py, and web/cucm.py for the service in CUCM
+    Services > Services      web/services.py, and web/cucm.py for the service in CUCM, web/rooms.py for the rooms of a house
     Device > Phones          web/phones.py
     Device > Phone Models    web/phones.py
 
@@ -33,13 +33,15 @@ from voiceapps_client.pages import Entry, Menu, PageKit
 from voiceapps_client.web import CommonPages
 
 from voicepsm.phone.xml import MAX_ENTRIES, MAX_RICH_ENTRIES
+from voicepsm.rooms import MOST_ROOMS
 from voicepsm.server import APP
 from voicepsm.templates import TEMPLATES
-from voicepsm.web import menus, phones, services, settings
+from voicepsm.web import menus, phones, rooms, services, settings
 from voicepsm.web.common import MENU, PICTURE, SERVICE, Shared
 from voicepsm.web.cucm import CucmPages
 from voicepsm.web.menus import MenuPages
 from voicepsm.web.phones import PhonePages
+from voicepsm.web.rooms import RoomPages
 from voicepsm.web.services import ServicePages
 from voicepsm.web.settings import SettingsPages
 
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
 
 NAME = "Phone Services Manager"  # the title of the header: the name of the product file
 NOTICE = "PSM makes the menus and the services of the phones, for every model."  # the product file's too
+SHEET = b".phone-icon { vertical-align: middle; }\n"  # the icons of the phones beside a word: no other application has them
 HTTPS_HEADER = "x-voice-psm-https"  # set by deploy/apache/voice-psm-ssl.conf, and only there
 log = logging.getLogger(__name__)
 
@@ -68,11 +71,11 @@ def system() -> str:
         return f"{platform.system()} {platform.release()}"
 
 
-class Views(MenuPages, ServicePages, CucmPages, PhonePages, SettingsPages, Shared, PageKit, CommonPages):
+class Views(MenuPages, ServicePages, RoomPages, CucmPages, PhonePages, SettingsPages, Shared, PageKit, CommonPages):
     help = Help("PSM Administration Online Help", (  # each topic is a template: templates/help/<id>.html
         Section("PSM Administration Overview", (Topic("overview", "PSM Administration Overview"),)),
         Section("System Menu", (Topic("settings", "Settings"),)),
-        Section("Services Menu", (Topic("menus", "Menus"), Topic("services", "Services"))),
+        Section("Services Menu", (Topic("menus", "Menus"), Topic("services", "Services"), Topic("rooms", "Rooms of a House"))),
         Section("Device Menu", (Topic("phones", "Phones"), Topic("models", "Phone Models"))),
         Section("Troubleshooting", (Topic("troubleshooting", "Troubleshooting"),)),
     ))
@@ -80,12 +83,12 @@ class Views(MenuPages, ServicePages, CucmPages, PhonePages, SettingsPages, Share
     def __init__(self, state: State) -> None:
         self.state = state
         self.set_up_common(state.apps, state.config.admin_base_url, name=NAME)
-        self.set_up_pages(jinja2.PackageLoader("voicepsm.web"))
+        self.set_up_pages(jinja2.PackageLoader("voicepsm.web"), sheet=("/psm.css", SHEET))
 
     def routes(self) -> list[Route]:
         # shared_routes() first: "/menus/delete" is not a menu.
         return [*self.common_routes(), *self.page_routes(), Route("/ui/about", self.about), *self.shared_routes(),
-                *self.menu_routes(), *self.service_routes(), *self.cucm_routes(), *self.phone_routes(), *self.settings_routes()]
+                *self.menu_routes(), *self.service_routes(), *self.room_routes(), *self.cucm_routes(), *self.phone_routes(), *self.settings_routes()]
 
     def menus(self, session: Session) -> list[Menu]:
         """The menus. PageKit adds Help at the end."""
@@ -101,7 +104,8 @@ class Views(MenuPages, ServicePages, CucmPages, PhonePages, SettingsPages, Share
         """What the topics use: the fields, which hold their own descriptions, and the limits."""
         return {"settings": settings.GROUPS, "menu": menus.FIELDS, "service": services.FIELDS, "picture": PICTURE,
                 "templates": [(t, services.used(t)) for t in TEMPLATES.values()], "most": MAX_ENTRIES,
-                "most_rich": MAX_RICH_ENTRIES}
+                "most_rich": MAX_RICH_ENTRIES, "room": rooms.IN_HELP, "line": rooms.LINE_FIELDS, "parts": rooms.PARTS,
+                "most_rooms": MOST_ROOMS}
 
     def _https(self, request: Request) -> bool:
         """CommonPages asks: did the request come over HTTPS? Apache's header says so, and only Apache reaches the socket."""

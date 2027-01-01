@@ -17,7 +17,7 @@ APP=voice-psm       # the name of the repository, the package, the system user, 
 NAME="Phone Services Manager"    # the name in the messages
 PLACE=/psm          # the pages' address on the server, as in deploy/apache, config.example.toml and the product file
 # The level of Voice Apps it needs. voice-apps-install reads this line before the installation: nothing else on it.
-VOICE_APPS_LEVEL=10
+VOICE_APPS_LEVEL=11
 
 # ----- where everything goes. Voice Apps finds the application by these paths: do not change them -----
 

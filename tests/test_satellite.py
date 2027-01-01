@@ -432,7 +432,7 @@ def test_the_scale_is_drawn_on_every_model():
     for model in (m for m in MODELS if m.pictures):
         for clouds in ((230, 230, 230), (20, 20, 25)):  # by day, by night
             image = drawn(sky(clouds, lines=False), model).convert("L")
-            size = max(11, min(20, round(model.size[1] * 0.08)))
+            size = max(model.letters, min(24, round(model.size[1] * 0.08)))
             left, right = round(size * 0.5), round(size * 0.5 + model.size[0] * 0.15)
             rows = [y for y in range(image.height - size * 2, image.height)
                     if min(image.getpixel((x, y)) for x in range(left + 1, right)) > 200 and image.getpixel((left - 1, y)) < 100

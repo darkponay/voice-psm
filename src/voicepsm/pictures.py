@@ -17,10 +17,11 @@ from itertools import cycle
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageStat, UnidentifiedImageError
 
+from voicepsm import sky as signs
 from voicepsm.models import COLOR, Model, Size
 from voicepsm.satellite import Sky
 from voicepsm.store import NewPicture, Zone
-from voicepsm.weather import Forecast
+from voicepsm.weather import Day, Forecast
 
 LARGEST_FILE = 10 * 1024 * 1024
 LARGEST = (1600, 1200)  # of a picture that is kept
@@ -32,11 +33,11 @@ ICONS = {"weather": "Weather", "lamp": "Lamp", "camera": "Camera", "lock": "Lock
          "picture": "Picture", "menu": "Menu"}
 
 WHITE, INK, SOFT = (255, 255, 255), (32, 36, 42), (105, 112, 122)
-SUN, MOON, CLOUD, DARK_CLOUD = (250, 176, 20), (150, 160, 200), (172, 182, 194), (120, 130, 144)
-WATER, FROST, FLASH = (38, 120, 200), (110, 180, 225), (240, 150, 0)
+LINE = (172, 182, 194)  # between two parts of a page
+SUN, WATER, FROST, FLASH = (250, 176, 20), (38, 120, 200), (110, 180, 225), (240, 150, 0)
 BORDER = (255, 222, 60)  # seen on the clouds, on the sea and at night
 TONES = {12: (15, 15, 15), 16: (31, 63, 31)}  # above black, of red, green and blue, on a screen of so many bits
-FINE = 4  # the drawings are made this many times larger, then reduced: smooth edges
+FINE = 4  # the graphs are made this many times larger, then reduced: smooth edges
 
 
 class PictureError(Exception):
@@ -107,7 +108,7 @@ def for_phone(data: bytes, model: Model, page: Size, zones: tuple[tuple[int, Zon
     left, top, width, height = _place(picture.size, page)
     image = Image.new("RGB", page, WHITE)
     image.paste(picture.resize((width, height), Image.Resampling.LANCZOS), (left, top))
-    _numbers(image, [(number, on_page(zone, picture.size, page)) for number, zone in zones])
+    _numbers(image, [(number, on_page(zone, picture.size, page)) for number, zone in zones], model.letters)
     return png(image, model)
 
 
@@ -122,10 +123,10 @@ def with_zones(data: bytes, zones: Sequence[tuple[int, Zone]]) -> bytes:
     return _file(image)
 
 
-def _numbers(image: Image.Image, zones: Sequence[tuple[int, Zone]]) -> None:
+def _numbers(image: Image.Image, zones: Sequence[tuple[int, Zone]], least: int = 11) -> None:
     if not zones:
         return
-    size = max(11, min(28, round(min(image.size) * 0.085)))
+    size = max(least, min(28, round(min(image.size) * 0.085)))
     draw, font = ImageDraw.Draw(image), _font(size, bold=True)
     for number, (x1, y1, x2, y2) in reversed(zones):
         x, y, radius = (x1 + x2) / 2, (y1 + y2) / 2, size * (0.75 if number < 10 else 0.95)
@@ -167,21 +168,40 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(io.BytesIO(_letters(bold)), size)
 
 
-def _fitting(text: str, size: float, width: float, bold: bool = False, least: int = 9) -> ImageFont.FreeTypeFont:
-    """The letters of this size, or smaller ones when the text is too long."""
+def _fitting(text: str, size: float, width: float, least: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    """The letters of this size, or smaller ones when the text is too long. `least`: see models.Model.letters."""
     number = max(least, round(size))
     while number > least and _font(number, bold).getlength(text) > width:
         number -= 1
     return _font(number, bold)
 
 
+def _capitals(font: ImageFont.FreeTypeFont) -> int:
+    """How high they are, and the numbers too."""
+    return -round(font.getbbox("H", anchor="ls")[1])
+
+
 def _cut(text: str, font: ImageFont.FreeTypeFont, width: float) -> str:
-    """The text, or its beginning when even the smallest letters are too large for it."""
+    """The text, or its beginning when it is too long with the smallest letters that a phone may have."""
     if font.getlength(text) <= width:
         return text
     while text and font.getlength(f"{text}…") > width:
         text = text[:-1].rstrip(" -")
     return f"{text}…"
+
+
+def title_height(page: Size, letters: int) -> int:
+    """Of the name of the place, at the top of a page. The name is on the drawing because the drawing covers the title of the page, as a
+    7975 shows."""
+    return max(round(page[1] * 0.12), round(letters * 1.25))
+
+
+def title(draw: ImageDraw.ImageDraw, text: str, page: Size, letters: int) -> None:
+    height, room = title_height(page, letters), page[0] * 0.95
+    font = _fitting(text, height * 0.9, room, letters, bold=True)
+    text = _cut(text, font, room)
+    line = max(round((height + _capitals(font)) / 2 - font.size * 0.08), -font.getbbox(text, anchor="ls")[1])  # the accent of "Évreux"
+    draw.text((page[0] // 2, line), text, font=font, fill=INK, anchor="ms")
 
 
 # ----- the weather ----------------------------------------------------------------------------------------------------
@@ -198,126 +218,93 @@ class WeatherWords:
 
 @lru_cache(maxsize=128)
 def weather(forecast: Forecast, words: WeatherWords, model: Model, page: Size) -> bytes:
-    """The PNG file of a forecast: the place, now, and the next days. The place is on the drawing because the drawing covers the
-    title of the page, as a 7975 shows."""
+    """The PNG file of a forecast: the place, now, and the next days. The letters are as large as the page allows; what has no room is
+    written shorter, never smaller than model.letters."""
     width, height = page
     image = Image.new("RGB", page, WHITE)
     draw = ImageDraw.Draw(image)
-    top = max(14, round(height * 0.12))
-    font = _fitting(words.place, top * 0.95, width * 0.95, bold=True, least=11)
-    draw.text((width / 2, top * 0.6), _cut(words.place, font, width * 0.95), font=font, fill=INK, anchor="mm")
+    title(draw, words.place, page, model.letters)
+    top = title_height(page, model.letters)
     if width > 2.6 * height:  # a low and wide page: now on the left, the days on its right
-        now, days = (0, top, round(width * 0.45), height), (round(width * 0.45), top, width, height)
-        draw.line((now[2], top + height * 0.08, now[2], height * 0.92), fill=CLOUD)
+        middle = round(width * 0.48)
+        now, days = (0, top, middle, height), (middle, top, width, height)
+        draw.line((middle, top + height * 0.08, middle, height * 0.92), fill=LINE)
     else:
-        middle = round((top + height) / 2)
+        middle = round(top + (height - top) * 0.49)
         now, days = (0, top, width, middle), (0, middle, width, height)
-        draw.line((width * 0.03, middle, width * 0.97, middle), fill=CLOUD)
-    _now(image, draw, now, forecast, words)
-    coming = list(zip(forecast.days, words.days, strict=True))[1:]
-    for index, (day, name) in enumerate(coming):
-        step = (days[2] - days[0]) / len(coming)
-        _day(image, draw, (days[0] + step * index, days[1], days[0] + step * (index + 1), days[3]), day, name)
+        draw.line((width * 0.03, middle, width * 0.97, middle), fill=LINE)
+    _now(image, draw, now, forecast, words, model.letters)
+    _days(image, draw, days, list(zip(forecast.days, words.days, strict=True))[1:], model.letters)
     return png(image, model)
 
 
-def _now(image: Image.Image, draw: ImageDraw.ImageDraw, box: Sequence[float], forecast: Forecast, words: WeatherWords) -> None:
+def _extremes(day: Day, short: bool = False) -> str:
+    return f"{day.low}/{day.high}°" if short else f"{day.low}° / {day.high}°"
+
+
+def _now(image: Image.Image, draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], forecast: Forecast, words: WeatherWords,
+         letters: int) -> None:
+    """The sign, and at its right the temperature, the words of the weather, the lowest and the highest temperature of today: beside the
+    present one where there is room for two columns."""
     left, top, right, bottom = box
-    height, width = bottom - top, right - left
-    side = min(height * 0.96, width * 0.38)
-    _symbol(image, forecast.kind, left + width * 0.03, top + (height - side) / 2, side, forecast.daylight)
-    x = left + width * 0.03 + side + width * 0.04
-    room = right - x - width * 0.02
+    height, width, margin = bottom - top, right - left, max(3, round((right - left) * 0.02))
     degrees, today = f"{forecast.temperature}{forecast.unit}", forecast.days[0]
-    extremes = f"{today.low}° / {today.high}°"
-    font = _fitting(degrees, height * 0.44, room, bold=True)
-    draw.text((x, top + height * 0.30), degrees, font=font, fill=INK, anchor="lm")
-    draw.text((x, top + height * 0.63), words.now, font=_fitting(words.now, height * 0.2, room), fill=INK, anchor="lm")
-    draw.text((x, top + height * 0.86), extremes, font=_fitting(extremes, height * 0.17, room), fill=SOFT, anchor="lm")
+    side = min(height * 0.94, width * 0.36)
+    side = round(max(side * 0.7, min(side, width - 4 * margin - _font(letters).getlength(words.now))))  # smaller for long words
+    _paste(image, forecast.kind, left + margin, top + (height - side) / 2, side, forecast.daylight)
+    x = left + side + 3 * margin
+    room = right - margin - x
+    large, small = max(letters, height * 0.5), max(letters, height * 0.25)
+    beside = _font(round(large), bold=True).getlength("-30°C") + _font(round(small)).getlength("-30° / -30°") + 3 * margin < room
+    font = _fitting(degrees, large, room, letters, bold=True)
+    low_high = _extremes(today)
+    if beside:
+        after = font.getlength(degrees) + 3 * margin
+        other = _fitting(low_high, small, room - after, letters)
+        rows = [[(x, degrees, font, INK), (x + after, low_high, other, SOFT)]]
+    else:
+        other = _fitting(low_high, height * 0.22, room, letters)
+        rows = [[(x, degrees, font, INK)], [(x, low_high, other, SOFT)]]
+    if words.now:
+        said = _fitting(words.now, height * 0.27 if beside else height * 0.24, room, letters)
+        rows.insert(1, [(x, _cut(words.now, said, room), said, INK)])
+    heights = [max(_capitals(font) for _x, _text, font, _color in row) for row in rows]
+    gap = (height - sum(heights)) / len(rows)  # between two rows, and the half of it above and below them
+    y = top + gap / 2
+    for row, high in zip(rows, heights, strict=True):
+        for x, text, font, color in row:
+            draw.text((round(x), round(y + high)), text, font=font, fill=color, anchor="ls")
+        y += high + gap
 
 
-def _day(image: Image.Image, draw: ImageDraw.ImageDraw, box: Sequence[float], day, name: str) -> None:
+def _days(image: Image.Image, draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], coming: Sequence[tuple[Day, str]],
+          letters: int) -> None:
+    """A column for each one, all with the same letters."""
     left, top, right, bottom = box
-    height, width = bottom - top, right - left
-    middle, side = (left + right) / 2, min(height * 0.5, width * 0.7)
-    extremes = f"{day.low}° / {day.high}°"
-    draw.text((middle, top + height * 0.13), name, font=_fitting(name, height * 0.19, width * 0.9, bold=True), fill=INK, anchor="mm")
-    _symbol(image, day.kind, middle - side / 2, top + height * 0.49 - side / 2, side, True)
-    draw.text((middle, top + height * 0.87), extremes, font=_fitting(extremes, height * 0.18, width * 0.92), fill=INK, anchor="mm")
+    if not coming:
+        return
+    height, step = bottom - top, (right - left) / len(coming)
+    room = step * 0.86  # less air between the columns rather than smaller letters than the phone's
+    short = any(_font(letters).getlength(text) > step * 0.94 for text in ("-30° / -30°", *(_extremes(day) for day, _name in coming)))
+    texts = [_extremes(day, short) for day, _name in coming]
+    size = height * 0.22
+    numbers = _fitting(max(texts, key=_font(letters).getlength), size, room, letters)
+    names = _fitting(max((name for _day, name in coming), key=_font(letters, bold=True).getlength), size, room, letters, bold=True)
+    edge = max(3, round(height * 0.045))
+    first, last = top + edge + _capitals(names), bottom - edge  # where the names and the numbers stand
+    high, low = first + names.size * 0.25, last - _capitals(numbers) - max(3, numbers.size * 0.2)  # the room of the signs: a "j" goes under its line
+    side = round(min(low - high, step * 0.8))
+    for index, ((day, name), text) in enumerate(zip(coming, texts, strict=True)):
+        middle = round(left + step * (index + 0.5))
+        draw.text((middle, first), name, font=names, fill=INK, anchor="ms")
+        _paste(image, day.kind, middle - side / 2, (high + low - side) / 2, side)
+        draw.text((middle, last), text, font=numbers, fill=INK, anchor="ms")
 
 
-def _symbol(image: Image.Image, kind: str, left: float, top: float, side: float, daylight: bool) -> None:
-    """The drawing of a kind of weather. Its measures are in hundredths of its side."""
-    size = max(8, round(side))
-    fine = Image.new("RGBA", (size * FINE, size * FINE), (0, 0, 0, 0))
-    draw, unit = ImageDraw.Draw(fine), size * FINE / 100
-
-    def disc(x: float, y: float, radius: float, color: tuple) -> None:
-        draw.ellipse([v * unit for v in (x - radius, y - radius, x + radius, y + radius)], fill=color)
-
-    def line(x1: float, y1: float, x2: float, y2: float, thick: float, color: tuple) -> None:
-        draw.line([v * unit for v in (x1, y1, x2, y2)], fill=color, width=max(1, round(thick * unit)))
-        for x, y in ((x1, y1), (x2, y2)):
-            disc(x, y, thick / 2, color)
-
-    def star(x: float, y: float, radius: float) -> None:
-        if not daylight:
-            disc(x, y, radius, MOON)
-            # The hollow of the moon is transparent: the page may be of another color under it.
-            draw.ellipse([v * unit for v in (x - radius * 0.35, y - radius * 1.25, x + radius * 1.45, y + radius * 0.55)],
-                         fill=(0, 0, 0, 0))
-            return
-        disc(x, y, radius, SUN)
-        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0), (-0.71, -0.71), (0.71, -0.71), (-0.71, 0.71), (0.71, 0.71)):
-            line(x + dx * radius * 1.35, y + dy * radius * 1.35, x + dx * radius * 1.7, y + dy * radius * 1.7, radius * 0.22, SUN)
-
-    def cloud(x: float, y: float, scale: float, color: tuple, before: bool = False) -> None:
-        """`x`, `y`: the middle of its base. `before`: something is behind it, and a white line sets them apart: in grays
-        they are the same."""
-        if before:
-            cloud(x, y + 3, scale + 0.09, (*WHITE, 255))
-        disc(x - 21 * scale, y - 15 * scale, 15 * scale, color)
-        disc(x + 22 * scale, y - 14 * scale, 14 * scale, color)
-        disc(x - 3 * scale, y - 25 * scale, 21 * scale, color)
-        disc(x + 13 * scale, y - 21 * scale, 14 * scale, color)
-        draw.rectangle([v * unit for v in (x - 21 * scale, y - 20 * scale, x + 22 * scale, y)], fill=color)
-
-    def drops(color: tuple, count: int, length: float) -> None:
-        for index in range(count):
-            x = 50 + (index - (count - 1) / 2) * 17
-            line(x + length * 0.25, 70, x - length * 0.25, 70 + length, 5, color)
-
-    if kind == "clear":
-        star(50, 50, 24 if daylight else 32)
-    elif kind == "partly":
-        star(64, 34, 17 if daylight else 21)
-        cloud(45, 80, 1.15, CLOUD, before=True)
-    elif kind == "cloudy":
-        cloud(62, 56, 0.85, DARK_CLOUD)
-        cloud(44, 80, 1.15, CLOUD, before=True)
-    elif kind == "fog":
-        cloud(50, 58, 1.1, CLOUD)
-        for y, x1, x2 in ((68, 18, 74), (79, 28, 84), (90, 18, 66)):
-            line(x1, y, x2, y, 5, DARK_CLOUD)
-    elif kind in ("drizzle", "rain"):
-        cloud(50, 62, 1.25, DARK_CLOUD if kind == "rain" else CLOUD)
-        drops(WATER, *((4, 20) if kind == "rain" else (3, 9)))
-    elif kind == "showers":
-        star(68, 26, 14)
-        cloud(47, 62, 1.1, CLOUD, before=True)
-        drops(WATER, 3, 18)
-    elif kind in ("snow", "ice"):
-        cloud(50, 60, 1.2, CLOUD if kind == "snow" else DARK_CLOUD)
-        if kind == "ice":
-            drops(WATER, 3, 12)
-        for x, y in ((30, 76), (50, 84), (70, 76)) if kind == "snow" else ((40, 92), (62, 92)):
-            for dx, dy in ((6, 0), (3, 5.2), (3, -5.2)):
-                line(x - dx, y - dy, x + dx, y + dy, 2.5, FROST)
-    elif kind == "storm":
-        cloud(50, 62, 1.25, DARK_CLOUD)
-        draw.polygon([v * unit for v in (54, 58, 38, 80, 49, 80, 43, 98, 64, 73, 53, 73, 60, 58)], fill=FLASH)
-    reduced = fine.resize((size, size), Image.Resampling.LANCZOS)
-    image.paste(reduced, (round(left), round(top)), reduced)
+def _paste(image: Image.Image, kind: str, left: float, top: float, side: int, light: bool = True) -> None:
+    drawing = signs.sign(kind, side, light)
+    if drawing:
+        image.paste(drawing, (round(left), round(top)), drawing)
 
 
 # ----- the satellite --------------------------------------------------------------------------------------------------
@@ -336,13 +323,18 @@ def satellite(sky: Sky, hour: str, name: str, point: tuple[float, float], scale:
     except Exception as problem:  # a file that is cut or damaged: Pillow then raises errors of many kinds
         raise PictureError(f"The picture cannot be read: {type(problem).__name__}.") from None
     width, height = page
-    draw, size = ImageDraw.Draw(image), max(11, min(20, round(height * 0.08)))
+    draw, size = ImageDraw.Draw(image), max(model.letters, min(24, round(height * 0.08)))
     edge = max(1, round(size / 9))
     font, (x, y), radius = _font(size, bold=True), point, size * 0.3
     draw.ellipse((x - radius - edge, y - radius - edge, x + radius + edge, y + radius + edge), fill=INK)
     draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=WHITE)
-    name = _cut(name, font, width * 0.45)
-    draw.text((x + radius + size * 0.4, y), name, font=font, fill=WHITE, anchor="lm", stroke_width=edge, stroke_fill=INK)
+    beside, room, long = x + radius + size * 0.5, width - size, font.getlength(name)
+    if beside + long <= size * 0.5 + room:
+        place, anchor = (beside, y + _capitals(font) / 2), "ls"
+    else:  # above the point, where it has the whole width
+        name, half = _cut(name, font, room), min(long, room) / 2
+        place, anchor = (min(max(x, size * 0.5 + half), width - size * 0.5 - half), y - radius - size * 0.5), "ms"
+    draw.text((round(place[0]), round(place[1])), name, font=font, fill=WHITE, anchor=anchor, stroke_width=edge, stroke_fill=INK)
     draw.text((size * 0.5, size * 0.4), hour, font=font, fill=WHITE, anchor="lt", stroke_width=edge, stroke_fill=INK)
     _scale(draw, size * 0.5, height - size * 0.5, scale, font, edge)
     return png(image, model)
@@ -355,7 +347,7 @@ def _scale(draw: ImageDraw.ImageDraw, left: float, bottom: float, scale: tuple[i
     for color, more in ((INK, edge), (WHITE, 0)):
         for x1, y1, x2, y2 in parts:
             draw.rectangle((x1 - more, y1 - more, x2 + more, y2 + more), fill=color)
-    draw.text((left, bottom - end - edge), f"{scale[0]} km", font=font, fill=WHITE, anchor="lb", stroke_width=edge, stroke_fill=INK)
+    draw.text((left, bottom - end - 2 * edge - 1), f"{scale[0]} km", font=font, fill=WHITE, anchor="lb", stroke_width=edge, stroke_fill=INK)
 
 
 def _borders(image: Image.Image, lines: Image.Image, color: bool) -> None:
@@ -383,8 +375,10 @@ def icon(key: str) -> bytes:
 
     thin = round(1.5 * unit)
     if key == "weather":
-        _symbol(image, "partly", 0, 0, side, True)
-    elif key == "lamp":
+        image = Image.new("RGB", (ICON_SIZE, ICON_SIZE), WHITE)
+        _paste(image, "partly", 0, 0, ICON_SIZE)
+        return _file(image)
+    if key == "lamp":
         draw.ellipse(at(4, 1, 14, 11), fill=SUN, outline=INK, width=round(unit))
         draw.rounded_rectangle(at(6.5, 11, 11.5, 14.5), unit, fill=SOFT)
         draw.rectangle(at(7.5, 15.5, 10.5, 16.8), fill=INK)
