@@ -49,6 +49,7 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `automatic.py` | what comes by itself in a room, and what an administrator changed there: `Rooms` puts both together |
 | `drawing.py` | how a sign or an icon is drawn: a black edge, a few shades, at any size |
 | `icons.py` | the icons of the house, with their states |
+| `screens/` | the backgrounds, the bars and the icons of the phones' own screens, one folder for each family, for the previews: no page uses them yet |
 | `ahead.py` | which cities and which maps are asked before a phone does, every half minute |
 | `pictures.py` | the pictures that are sent, those that PSM draws (the weather, the icons of the menus), and what it writes on those of the satellite |
 | `sky.py` | the signs of the weather, by day and by night |
@@ -93,7 +94,9 @@ Rules to keep:
 - **No other kind of device without a decision**: `rooms.SWITCHED` says what a phone may switch, alone or with a scene.
 - **No text smaller than `Model.letters`** on a picture, for any model: when the place is missing, show less. The tests
   measure each text of each page.
-- **No icon of Cisco**: those of `icons.py` are drawn by PSM. A new one is tried in color, in 4 grays and at 36 points.
+- **No icon of Cisco in what a phone receives**: those of `icons.py` are drawn by PSM. A new one is tried in color, in 4
+  grays and at 36 points. Cisco's own pictures are in `screens/` only, for the previews; none of the phones' fonts is
+  there, as they belong to other companies.
 - **Ask Voice Apps for the phones, never CUCM.** It reads them once for every application. Only `cucm/services.py` asks
   CUCM, for what Voice Apps does not give: the phone services and their subscriptions.
 - **A write in CUCM has its question before**, and goes through `Cucm._write`: CUCM is read just before and just after,

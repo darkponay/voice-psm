@@ -1,0 +1,16 @@
+The pictures of this folder belong to Cisco Systems, Inc.
+
+They are the backgrounds, the bars, the rows, the softkeys and the icons of Cisco's IP phones. They are here for one
+use: the preview of a page as the phone shows it. They are not the work of PSM's authors, who give no right on them.
+Cisco did not make PSM and does not support it.
+
+Each file is as the firmware has it, with its name:
+
+Folder  Phones                    Firmware
+7975    7975                      9.4(2)SR4-3
+7945    7945, 7965                9.4(2)SR3-1
+7941    7941, 7942, 7961, 7962    9.4(2)SR3-1
+7925    7925, 7926                1.4.8SR1.5
+8800    8811 to 8865              14.4(1)
+
+The fonts of the phones are not here: they belong to other companies.

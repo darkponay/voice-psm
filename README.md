@@ -93,7 +93,8 @@ The pages have their own help: **Help > Contents**, and **Help > This Page**.
 The weather comes from [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), and the places from
 [GeoNames](https://www.geonames.org/). The satellite pictures contain modified [EUMETSAT](https://www.eumetsat.int/)
 Meteosat GeoColour data and NASA Black Marble (CC BY 4.0). The letters of the pictures are Liberation Sans (SIL Open
-Font License 1.1).
+Font License 1.1). The backgrounds and the icons of the phones' own screens, in `src/voicepsm/screens`, belong to Cisco
+Systems, Inc.: [what they are](src/voicepsm/screens/NOTICE.txt).
 
 ## Status
 

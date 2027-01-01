@@ -33,7 +33,7 @@ where = ["src"]
 
 # The files that are not Python. One that is not named here is missing on the server, although every test passes here.
 [tool.setuptools.package-data]
-"voicepsm" = ["fonts/*.ttf", "fonts/LICENSE.txt"]
+"voicepsm" = ["fonts/*.ttf", "fonts/LICENSE.txt", "screens/NOTICE.txt", "screens/*/*.png"]
 "voicepsm.web" = ["templates/*.html", "templates/help/*.html"]
 
 [tool.pytest.ini_options]
