@@ -49,7 +49,8 @@ installation follows [its contract](https://github.com/darkponay/voice-apps/blob
 | `automatic.py` | what comes by itself in a room, and what an administrator changed there: `Rooms` puts both together |
 | `drawing.py` | how a sign or an icon is drawn: a black edge, a few shades, at any size |
 | `icons.py` | the icons of the house, with their states |
-| `screens/` | the backgrounds, the bars and the icons of the phones' own screens, one folder for each family, for the previews: no page uses them yet |
+| `previews.py` | the screen of a phone that shows a page, from the XML that the phone receives: 7975, 7945, 7965, 7941, 7942, 7961 and 7962. No page of PSM uses it yet |
+| `screens/` | for the previews: the backgrounds, the bars and the icons of the phones' own screens, one folder for each family; `letters/`, their letters already drawn, one picture for each use and size, and where each one is (`letters.json`) |
 | `ahead.py` | which cities and which maps are asked before a phone does, every half minute |
 | `pictures.py` | the pictures that are sent, those that PSM draws (the weather, the icons of the menus), and what it writes on those of the satellite |
 | `sky.py` | the signs of the weather, by day and by night |
@@ -95,8 +96,11 @@ Rules to keep:
 - **No text smaller than `Model.letters`** on a picture, for any model: when the place is missing, show less. The tests
   measure each text of each page.
 - **No icon of Cisco in what a phone receives**: those of `icons.py` are drawn by PSM. A new one is tried in color, in 4
-  grays and at 36 points. Cisco's own pictures are in `screens/` only, for the previews; none of the phones' fonts is
-  there, as they belong to other companies.
+  grays and at 36 points. Cisco's own pictures are in `screens/` only, for the previews. The phones' font files are not
+  there: they are sold by other companies.
+- **A preview is the phone's screen, not a drawing that looks like it.** Each number of `previews.py` was read in the
+  firmware, measured on a real screen or, for a few, taken from the nearest model. Never change one to make a preview
+  nicer, and never draw a model whose screen was not studied: it has no preview.
 - **Ask Voice Apps for the phones, never CUCM.** It reads them once for every application. Only `cucm/services.py` asks
   CUCM, for what Voice Apps does not give: the phone services and their subscriptions.
 - **A write in CUCM has its question before**, and goes through `Cucm._write`: CUCM is read just before and just after,
@@ -155,4 +159,10 @@ phones:
 - **The softkeys**: their places, and the length of their names in the four languages. The 8941, 8945, 8961, 9951 and
   9971 put their own "Exit" first, on the left.
 - **The title of a page** on the 6921, 6941, 6945 and 6961, and **the letters** of another alphabet on the 7900.
+- **The previews**: ten screens of a real 7975 in French were compared, drawn with the letters of its language, which
+  are not in this repository: 0.02 % of the points compared differ visibly. The letters that are here are those of a
+  phone in English, and no page of a 7975 in English was compared. Of the 7945 and 7965, two screens were compared, and
+  of the 7941, eight pictures of Cisco's guide: none shows a menu of PSM. Nothing of the 7942, 7961 and 7962 was. Not
+  seen on any phone: a name, a title or a message longer than its place, a text longer than the page, a picture larger
+  than it, and how a 7941 turns the colors of an icon into grays.
 - **The German and Spanish texts**, by somebody who speaks these languages.

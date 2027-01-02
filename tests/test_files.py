@@ -159,14 +159,14 @@ def test_only_the_phones_pages_answer_over_http():
     assert proxied and all("/phone/" in line for line in proxied)
 
 
-def test_the_pictures_of_the_phones_are_installed_and_have_no_font_with_them():
+def test_the_pictures_of_the_phones_are_installed_and_no_font_file_is_with_them():
     folder = ROOT / "src" / "voicepsm" / "screens"
     files = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
-    assert {name.split("/")[0] for name in files - {"NOTICE.txt"}} == {"7925", "7941", "7945", "7975", "8800"}
+    assert {name.split("/")[0] for name in files - {"NOTICE.txt"}} == {"7925", "7941", "7945", "7975", "8800", "letters"}
     named = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]["voicepsm"]
-    assert {"screens/NOTICE.txt", "screens/*/*.png"} <= set(named)
-    for name in files - {"NOTICE.txt"}:
-        assert re.fullmatch(r"\d{4}/\w+\.png", name), name
+    assert {"screens/NOTICE.txt", "screens/*/*.png", "screens/letters/letters.json"} <= set(named)
+    for name in files - {"NOTICE.txt", "letters/letters.json"}:
+        assert re.fullmatch(r"\d{4}/\w+\.png|letters/[a-z]+-\d\dx\d\d\.png", name), name
         with Image.open(folder / name) as picture:
             picture.verify()
     size = {name: Image.open(folder / name).size for name in ("7975/Desktop.png", "7925/middle.png", "8800/wallpaper_cisco_blue.png")}

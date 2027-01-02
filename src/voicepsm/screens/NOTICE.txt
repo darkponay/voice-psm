@@ -1,10 +1,11 @@
-The pictures of this folder belong to Cisco Systems, Inc.
+The pictures of this folder belong to Cisco Systems, Inc., and its letters come from a font of Bitstream Inc.
 
 They are the backgrounds, the bars, the rows, the softkeys and the icons of Cisco's IP phones. They are here for one
-use: the preview of a page as the phone shows it. They are not the work of PSM's authors, who give no right on them.
+use: the preview of a page as the phone shows it. They are not the work of PSM's authors, who give no right on them, nor
+on the letters.
 Cisco did not make PSM and does not support it.
 
-Each file is as the firmware has it, with its name:
+In these folders, each file is as the firmware has it, with its name:
 
 Folder  Phones                    Firmware
 7975    7975                      9.4(2)SR4-3
@@ -13,4 +14,7 @@ Folder  Phones                    Firmware
 7925    7925, 7926                1.4.8SR1.5
 8800    8811 to 8865              14.4(1)
 
-The fonts of the phones are not here: they belong to other companies.
+The folder "letters" holds the letters of the phones 7941 to 7975, each one already drawn as these phones draw it, at the
+sizes of their screens: text, the black bar at the top, the numbers of the rows. They were made from the phones' font,
+Swiss 721 Bold: Copyright 1990-2000 Bitstream Inc. All rights reserved. The font's file is not here, nor that of any
+other font of the phones.
